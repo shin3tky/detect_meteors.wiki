@@ -395,6 +395,58 @@ python detect_meteors_cli.py --auto-params --diff-threshold 12
 - Negligible compared to full batch processing time
 - One-time cost at start of processing
 
+### 3.2. Automatic min_area Estimation (`--auto-params` v1.3.1+)
+
+**NEW in v1.3.1:** Auto-estimation extended to `min_area` parameter via star size distribution analysis.
+
+The software detects stars in sample images and measures their sizes to set an appropriate threshold that distinguishes meteor contours from star contours.
+
+**Algorithm:** See [Technical-Processing-Overview-v1.3.1-Additions.md](Technical-Processing-Overview-v1.3.1-Additions.md#automatic-min_area-estimation) for complete details.
+
+**Key points:**
+- Detects stars using 98th percentile brightness threshold
+- Filters contours by size (2-100 pixels²) to exclude noise
+- Uses 75th percentile × 2.0 formula (meteors larger due to motion blur)
+- Ensures minimum default value (10 pixels²)
+- Real-world validation: 266 stars detected, estimated min_area = 10 ✓
+
+### 3.3. Automatic min_line_score Estimation (`--auto-params` v1.3.1+)
+
+**NEW in v1.3.1:** Auto-estimation of `min_line_score` from image geometry with optional focal length adjustment.
+
+The software calculates optimal line score threshold based on image diagonal length and lens focal length characteristics.
+
+**Algorithm:** See [Technical-Processing-Overview-v1.3.1-Additions.md](Technical-Processing-Overview-v1.3.1-Additions.md#automatic-min_line_score-estimation) for complete details.
+
+**Key points:**
+- Base score = 2.5% of image diagonal (derived from real meteor data)
+- Optional focal length adjustment: factor = focal_length / 50.0
+- Wide-angle lenses (14mm) get lower thresholds (shorter trails)
+- Telephoto lenses (50mm+) get higher thresholds (longer trails)
+- Clamp range: 40-150 for all scenarios
+- Real-world validation: score 81.7 (no focal length) or 40.0 (24mm) ✓
+
+### 3.4. Focal Length Support (`--focal-length` v1.3.1+)
+
+**NEW in v1.3.1:** Command-line option to specify lens focal length for optimal detection.
+
+**Usage:**
+```bash
+python detect_meteors_cli.py --auto-params --focal-length 24
+```
+
+**Effect:**
+- Adjusts `min_line_score` estimation based on lens field of view
+- Wide-angle (14-24mm): Lower threshold for shorter apparent trails
+- Telephoto (50mm+): Higher threshold for longer apparent trails
+
+**Future Enhancement:** Automatic EXIF extraction for zero-configuration operation. See [Technical-Processing-Overview-v1.3.1-Additions.md](Technical-Processing-Overview-v1.3.1-Additions.md#future-enhancement-exif-metadata-extraction) for planned v1.4+ features including:
+- Automatic focal length extraction from RAW EXIF
+- ISO-dependent threshold adjustments
+- Exposure time-based parameter tuning
+- Camera-specific calibration profiles
+- Multi-parameter joint optimization
+
 ---
 
 ## Stage 4: Region of Interest (ROI) Application
@@ -1393,41 +1445,54 @@ Warn if gap between frames exceeds expected interval (suggests missing images)
 
 ### Potential Enhancements
 
-**1. Expand Auto-Parameter Estimation (v1.3 Planned):**
+**1. Complete Auto-Parameter Estimation (✅ IMPLEMENTED in v1.3.1):**
 
-- **`min_area` auto-estimation:** Calculate from star size distribution
-  - Analyze detected star sizes in sample images
-  - Set threshold at 2-3× median star area
-  - Account for focal length effects
-- **`min_line_score` auto-adjustment:** Estimate from image geometry
-  - Scale with image dimensions (diagonal length)
-  - Adjust for focal length if EXIF data available
-  - Typical values: 3-5% of image diagonal
-- **EXIF metadata integration:** Extract shooting parameters automatically
-  - ISO, exposure time, focal length, aperture
-  - Use for more intelligent parameter estimation
+- ✅ **`diff_threshold` auto-estimation** (v1.2.1): Percentile-based approach for peaked sky distributions
+- ✅ **`min_area` auto-estimation** (v1.3.1): From star size distribution using 75th percentile × 2.0
+- ✅ **`min_line_score` auto-estimation** (v1.3.1): From image geometry with focal length adjustment
+- ✅ **Focal length support** (v1.3.1): Manual specification via `--focal-length` option
 
-**2. Machine Learning Integration:**
+**2. EXIF Metadata Integration (Planned for v1.4):**
+
+- **Automatic focal length extraction:** Read from RAW EXIF instead of manual input
+- **ISO-dependent thresholds:** Adjust `diff_threshold` based on sensor noise characteristics
+- **Exposure time adjustments:** Account for star trailing in long exposures
+- **Aperture-based star size:** Compensate for PSF variations with different f-numbers
+- **Camera-specific profiles:** Calibrated parameters for known camera models
+- **Multi-parameter optimization:** Joint optimization of all parameters from complete metadata
+
+See [Technical-Processing-Overview-v1.3.1-Additions.md](Technical-Processing-Overview-v1.3.1-Additions.md#future-enhancement-exif-metadata-extraction) for detailed implementation concepts.
+
+**3. Machine Learning Integration:**
 
 - Train CNN classifier on labeled meteor dataset
 - Replace hand-crafted features with learned representations
 - Expected improvement: 95%+ recall, 98%+ precision
+- Potential architectures: ResNet, EfficientNet for binary classification
 
-**3. Adaptive Thresholding:**
-- Adjust thresholds based on local sky background
-- Account for atmospheric transparency variations
+**4. Adaptive Thresholding:**
 
-**4. Multi-Meteor Handling:**
+- Per-image threshold adjustment based on local sky background
+- Account for atmospheric transparency variations across session
+- Handle gradual sky brightening (twilight, moonrise)
+
+**5. Multi-Meteor Handling:**
+
 - Current system processes each contour independently
 - Future: Detect and track multiple meteors in single frame
+- Support for meteor showers with high rates (>100/hour)
 
-**5. Radiometric Calibration:**
+**6. Radiometric Calibration:**
+
 - Convert RAW ADU values to physical flux units
-- Enable magnitude estimation
+- Enable meteor magnitude estimation
+- Support for photometric analysis of meteor brightness
 
-**6. GPU Acceleration:**
-- Port OpenCV operations to CUDA
+**7. GPU Acceleration:**
+
+- Port OpenCV operations to CUDA/OpenCL
 - Expected speedup: 5-10× on compatible hardware
+- Priority for batch processing large datasets
 
 ---
 
@@ -1456,6 +1521,6 @@ While the current implementation provides strong performance, ongoing developmen
 
 ---
 
-*Document Version: 1.1*  
-*Last Updated: 2025-11-22*  
-*Software Version: 1.2.1*
+*Document Version: 1.2*  
+*Last Updated: 2025-11-23*  
+*Software Version: 1.3.1*
