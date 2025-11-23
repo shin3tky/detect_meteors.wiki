@@ -380,4 +380,4 @@ def optimize_all_parameters(metadata, sample_images):
 - **Version**: 1.1 (v1.3.1 additions)
 - **Last Updated**: 2025-11-23
 - **Software Version**: 1.3.1
-- **Main Document**: [Technical-Processing-Overview.md](Technical-Processing-Overview.md)
+- **Main Document**: [Technical-Processing-Overview.md](https://github.com/shin3tky/detect_meteors/wiki/Technical-Processing-Overview)
