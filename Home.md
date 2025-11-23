@@ -9,4 +9,5 @@
 ## Technical walkthrough
 
 - [Technical Processing Overview](https://github.com/shin3tky/detect_meteors/wiki/Technical-Processing-Overview)
+    - [Technical-Processing-Overview-v1.3.1-Additions](https://github.com/shin3tky/detect_meteors/wiki/Technical-Processing-Overview-v1.3.1-Additions)
 
