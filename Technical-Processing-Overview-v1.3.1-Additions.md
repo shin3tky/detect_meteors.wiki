@@ -3,7 +3,7 @@
 ## Auto-Parameter Estimation Extensions (v1.3.1)
 
 This document describes the new auto-parameter estimation features added in v1.3.1.
-For the complete technical overview, see [Technical-Processing-Overview.md](Technical-Processing-Overview.md).
+For the complete technical overview, see [Technical-Processing-Overview.md](https://github.com/shin3tky/detect_meteors/wiki/Technical-Processing-Overview).
 
 ### Automatic min_area Estimation
 
