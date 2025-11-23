@@ -401,7 +401,7 @@ python detect_meteors_cli.py --auto-params --diff-threshold 12
 
 The software detects stars in sample images and measures their sizes to set an appropriate threshold that distinguishes meteor contours from star contours.
 
-**Algorithm:** See [Technical-Processing-Overview-v1.3.1-Additions.md](Technical-Processing-Overview-v1.3.1-Additions.md#automatic-min_area-estimation) for complete details.
+**Algorithm:** See [Technical-Processing-Overview-v1.3.1-Additions.md](https://github.com/shin3tky/detect_meteors/wiki/Technical-Processing-Overview-v1.3.1-Additions#automatic-min_area-estimation) for complete details.
 
 **Key points:**
 - Detects stars using 98th percentile brightness threshold
@@ -416,7 +416,7 @@ The software detects stars in sample images and measures their sizes to set an a
 
 The software calculates optimal line score threshold based on image diagonal length and lens focal length characteristics.
 
-**Algorithm:** See [Technical-Processing-Overview-v1.3.1-Additions.md](Technical-Processing-Overview-v1.3.1-Additions.md#automatic-min_line_score-estimation) for complete details.
+**Algorithm:** See [Technical-Processing-Overview-v1.3.1-Additions.md](https://github.com/shin3tky/detect_meteors/wiki/Technical-Processing-Overview-v1.3.1-Additions#automatic-min_line_score-estimation) for complete details.
 
 **Key points:**
 - Base score = 2.5% of image diagonal (derived from real meteor data)
