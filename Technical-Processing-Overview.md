@@ -1461,7 +1461,7 @@ Warn if gap between frames exceeds expected interval (suggests missing images)
 - **Camera-specific profiles:** Calibrated parameters for known camera models
 - **Multi-parameter optimization:** Joint optimization of all parameters from complete metadata
 
-See [Technical-Processing-Overview-v1.3.1-Additions.md](Technical-Processing-Overview-v1.3.1-Additions.md#future-enhancement-exif-metadata-extraction) for detailed implementation concepts.
+See [[Technical Processing Overview v1.3.1 Additions|Technical Processing Overview v1.3.1 Additions#future-enhancements-exif-metadata-integration]] for detailed implementation concepts.
 
 **3. Machine Learning Integration:**
 
