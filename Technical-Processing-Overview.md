@@ -440,7 +440,7 @@ python detect_meteors_cli.py --auto-params --focal-length 24
 - Wide-angle (14-24mm): Lower threshold for shorter apparent trails
 - Telephoto (50mm+): Higher threshold for longer apparent trails
 
-**Future Enhancement:** Automatic EXIF extraction for zero-configuration operation. See [Technical-Processing-Overview-v1.3.1-Additions.md](https://github.com/shin3tky/detect_meteors/wiki/Technical-Processing-Overview-v1.3.1-Additions#future-enhancement-exif-metadata-extraction) for planned v1.4+ features including:
+**Future Enhancement:** Automatic EXIF extraction for zero-configuration operation. See [Technical-Processing-Overview-v1.3.1-Additions.md](https://github.com/shin3tky/detect_meteors/wiki/Technical-Processing-Overview-v1.3.1-Additions#future-enhancements-exif-metadata-integration) for planned v1.4+ features including:
 - Automatic focal length extraction from RAW EXIF
 - ISO-dependent threshold adjustments
 - Exposure time-based parameter tuning
