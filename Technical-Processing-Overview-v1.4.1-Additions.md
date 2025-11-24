@@ -914,7 +914,7 @@ Parameter Adjustments:
 2. **NPF Rule**: Les coulisses de la règle NPF
    - https://sahavre.fr/wp/les-coulisses-de-la-regle-npf/
 
-3. **NPF: The New Rule for Shooting the Sharpest Stars in the Sky
+3. **NPF**: The New Rule for Shooting the Sharpest Stars in the Sky
    - https://www.nationalparksatnight.com/blog/2019/4/13/new-rule-for-shooting-the-sharpest-stars-in-the-sky
 
 4. **Earth's Rotation**: Sidereal time and rate
