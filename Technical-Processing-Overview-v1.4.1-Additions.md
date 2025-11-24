@@ -911,15 +911,18 @@ Parameter Adjustments:
 1. **NPF Rule**: La Règle NPF
    - https://sahavre.fr/wp/regle-npf-rule/
 
-2. **Earth's Rotation**: Sidereal time and rate
+2. **NPF: The New Rule for Shooting the Sharpest Stars in the Sky
+   - https://www.nationalparksatnight.com/blog/2019/4/13/new-rule-for-shooting-the-sharpest-stars-in-the-sky
+
+3. **Earth's Rotation**: Sidereal time and rate
    - Sidereal day: 23h 56m 4s
    - Rotation rate: 15°/hour = 0.00417°/second
 
-3. **Meteor Physics**: 
+4. **Meteor Physics**: 
    - Entry velocity: 11-72 km/s
    - Typical altitude: 80-120 km
    - Angular velocity varies with trajectory
 
-4. **Previous Documents**:
+5. **Previous Documents**:
    - [[Technical Processing Overview|Technical Processing Overview]]
    - [[v1.3.1 Additions|Technical Processing Overview v1.4.1 Additions]]
