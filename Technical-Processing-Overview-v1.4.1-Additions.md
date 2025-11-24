@@ -908,9 +908,8 @@ Parameter Adjustments:
 
 ## References
 
-1. **NPF Rule**: PhotoPills - Exposure Time Calculator
+1. **NPF Rule**: La Règle NPF
    - https://sahavre.fr/wp/regle-npf-rule/
-   - https://www.photopills.com/articles/exposure-time-calculator
 
 2. **Earth's Rotation**: Sidereal time and rate
    - Sidereal day: 23h 56m 4s
