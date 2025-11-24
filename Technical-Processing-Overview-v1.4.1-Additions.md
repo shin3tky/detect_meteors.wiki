@@ -3,7 +3,7 @@
 ## NPF Rule-based Scientific Optimization (v1.4.1)
 
 This document describes the NPF Rule integration and EXIF metadata-based optimization features added in v1.4.1.
-For the complete technical overview, see [Technical Processing Overview](Technical-Processing-Overview.md).
+For the complete technical overview, see [[Technical Processing Overview|Technical Processing Overview]].
 
 ## Overview
 
@@ -902,13 +902,14 @@ Parameter Adjustments:
 - **Version**: 1.0 (v1.4.1 additions)
 - **Last Updated**: 2025-11-24
 - **Software Version**: 1.4.1
-- **Main Document**: [Technical Processing Overview](Technical-Processing-Overview.md)
+- **Main Document**: [[Technical Processing Overview|Technical Processing Overview]]
 
 ---
 
 ## References
 
 1. **NPF Rule**: PhotoPills - Exposure Time Calculator
+   - https://sahavre.fr/wp/regle-npf-rule/
    - https://www.photopills.com/articles/exposure-time-calculator
 
 2. **Earth's Rotation**: Sidereal time and rate
@@ -921,5 +922,5 @@ Parameter Adjustments:
    - Angular velocity varies with trajectory
 
 4. **Previous Documents**:
-   - [Technical Processing Overview](Technical-Processing-Overview.md)
-   - [v1.3.1 Additions](Technical-Processing-Overview-v1_3_1-Additions.md)
+   - [[Technical Processing Overview|Technical Processing Overview]]
+   - [[v1.3.1 Additions|Technical Processing Overview v1.4.1 Additions]]
