@@ -9,5 +9,5 @@
 ## Technical walkthrough
 
 - [[Technical Processing Overview|Technical Processing Overview]]
-    - [[Technical Processing Overview v1.3.1 Additions|Technical Processing Overview v1.3.1 Additions]]
-    - [[Technical Processing Overview v1.4.1 Additions|Technical Processing Overview v1.4.1 Additions]]
+    - [[v1.3.1 Additions|Technical Processing Overview v1.3.1 Additions]]
+    - [[v1.4.1 Additions|Technical Processing Overview v1.4.1 Additions]]
