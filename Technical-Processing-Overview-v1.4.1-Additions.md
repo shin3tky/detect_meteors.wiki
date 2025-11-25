@@ -10,7 +10,7 @@ For the complete technical overview, see [[Technical Processing Overview|Technic
 Version 1.4.1 introduces a **physics-based scientific approach** to parameter optimization by integrating:
 
 1. **EXIF Metadata Extraction**: Automatic extraction of shooting conditions from RAW files
-2. **NPF Rule Validation**: Scientific exposure time assessment using PhotoPills NPF Rule
+2. **NPF Rule Validation**: Scientific exposure time assessment using NPF Rule (Frédéric Michaud)
 3. **Star Trail Physics**: Earth's rotation-based star movement calculation
 4. **Meteor Speed Physics**: Meteor trail estimation (3× faster than stars)
 5. **Quality Scoring**: Comprehensive shooting condition assessment
@@ -150,7 +150,7 @@ If critical metadata is missing, the system falls back to v1.3.1 image-based est
 
 ### Scientific Foundation
 
-The **NPF Rule** (developed by PhotoPills) is based on the physics of star trailing due to Earth's rotation. Unlike the traditional "500 Rule" or "600 Rule", it accounts for modern camera sensor characteristics.
+The **NPF Rule** (developed by Frédéric Michaud) is based on the physics of star trailing due to Earth's rotation. Unlike the traditional "500 Rule" or "600 Rule", it accounts for modern camera sensor characteristics.
 
 ### NPF Rule Formula
 
