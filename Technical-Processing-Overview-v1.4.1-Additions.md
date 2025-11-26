@@ -10,7 +10,7 @@ For the complete technical overview, see [[Technical Processing Overview|Technic
 Version 1.4.1 introduces a **physics-based scientific approach** to parameter optimization by integrating:
 
 1. **EXIF Metadata Extraction**: Automatic extraction of shooting conditions from RAW files
-2. **NPF Rule Validation**: Scientific exposure time assessment using NPF Rule (Frédéric Michaud)
+2. **NPF Rule Validation**: Scientific exposure time assessment using NPF Rule
 3. **Star Trail Physics**: Earth's rotation-based star movement calculation
 4. **Meteor Speed Physics**: Meteor trail estimation (3× faster than stars)
 5. **Quality Scoring**: Comprehensive shooting condition assessment
