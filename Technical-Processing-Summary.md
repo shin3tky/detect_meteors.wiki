@@ -8,7 +8,7 @@ This paper presents a robust computer vision pipeline designed for the automated
 ## 1. Introduction
 The detection of meteors in astronomical survey data is traditionally hindered by the high volume of image data and the presence of noise sources such as satellites, aircraft, and cosmic rays. This software implements a sophisticated processing pipeline to identify meteor candidates from RAW sensor data.
 
-The system evolves beyond simple thresholding by incorporating "Auto-Parameter Estimation" and "Scientific Optimization". By leveraging the NPF (Michaud) Rule and analyzing star trail physics, the algorithm distinguishes between Earth-rotation-induced star movement and actual meteor trajectories, ensuring high detection sensitivity while minimizing false positives.
+The system evolves beyond simple thresholding by incorporating "Auto-Parameter Estimation" and "Scientific Optimization". By leveraging the NPF Rule and analyzing star trail physics, the algorithm distinguishes between Earth-rotation-induced star movement and actual meteor trajectories, ensuring high detection sensitivity while minimizing false positives.
 
 ---
 
