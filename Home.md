@@ -1,12 +1,12 @@
 # Detect Meteors Wiki
 
-## Meteor Showers Calendar
+## 🌠 Meteor Showers Calendar
 
 - [[Meteor Showers Calendar|Meteor Showers Calendar]]
     - [[2025|Meteor Showers 2025]]
     - [[2026|Meteor Showers 2026]]
 
-## Technical walkthrough
+## ⚙️ Technical walkthrough
 
 - [[Technical Processing Summary|Technical Processing Summary]]
 - [[Technical Processing Overview|Technical Processing Overview]]
