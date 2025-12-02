@@ -401,7 +401,7 @@ python detect_meteors_cli.py --auto-params --diff-threshold 12
 
 The software detects stars in sample images and measures their sizes to set an appropriate threshold that distinguishes meteor contours from star contours.
 
-**Algorithm:** See [[Technical Processing Overview v1.3.1 Additions|Technical Processing Overview v1.3.1 Additions#automatic-min_area-estimation]] for complete details.
+**Algorithm:** See [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions#automatic-min_area-estimation]] for complete details.
 
 **Key points:**
 - Detects stars using 98th percentile brightness threshold
@@ -416,7 +416,7 @@ The software detects stars in sample images and measures their sizes to set an a
 
 The software calculates optimal line score threshold based on image diagonal length and lens focal length characteristics.
 
-**Algorithm:** See [[Technical Processing Overview v1.3.1 Additions|Technical Processing Overview v1.3.1 Additions#automatic-min_line_score-estimation]] for complete details.
+**Algorithm:** See [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions#automatic-min_line_score-estimation]] for complete details.
 
 **Key points:**
 - Base score = 2.5% of image diagonal (derived from real meteor data)
@@ -440,7 +440,8 @@ python detect_meteors_cli.py --auto-params --focal-length 24
 - Wide-angle (14-24mm): Lower threshold for shorter apparent trails
 - Telephoto (50mm+): Higher threshold for longer apparent trails
 
-**Future Enhancement:** Automatic EXIF extraction for zero-configuration operation. See [[Technical Processing Overview v1.3.1 Additions|Technical Processing Overview v1.3.1 Additions#future-enhancements-exif-metadata-integration]] for planned v1.4+ features including:
+**Future Enhancement:** Automatic EXIF extraction for zero-configuration operation. See [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions#future-enhancements-exif-metadata-integration]] for planned v1.4+ features including:
+
 - Automatic focal length extraction from RAW EXIF
 - ISO-dependent threshold adjustments
 - Exposure time-based parameter tuning
@@ -1452,43 +1453,57 @@ Warn if gap between frames exceeds expected interval (suggests missing images)
 - ✅ **`min_line_score` auto-estimation** (v1.3.1): From image geometry with focal length adjustment
 - ✅ **Focal length support** (v1.3.1): Manual specification via `--focal-length` option
 
-**2. EXIF Metadata Integration (Planned for v1.4):**
+**2. EXIF Metadata Integration (✅ IMPLEMENTED in v1.4.1):**
 
-- **Automatic focal length extraction:** Read from RAW EXIF instead of manual input
-- **ISO-dependent thresholds:** Adjust `diff_threshold` based on sensor noise characteristics
-- **Exposure time adjustments:** Account for star trailing in long exposures
-- **Aperture-based star size:** Compensate for PSF variations with different f-numbers
-- **Camera-specific profiles:** Calibrated parameters for known camera models
-- **Multi-parameter optimization:** Joint optimization of all parameters from complete metadata
+- ✅ **Automatic focal length extraction:** Read from RAW EXIF 
+- ✅ **ISO-dependent thresholds:** Adjust `diff_threshold` based on sensor noise characteristics
+- ✅ **Exposure time adjustments:** Account for star trailing in long exposures
+- ✅ **NPF Rule integration:** Physics-based exposure time validation
+- ✅ **Shooting quality scoring:** Comprehensive assessment (EXCELLENT/GOOD/FAIR/POOR)
 
-See [[Technical Processing Overview v1.3.1 Additions|Technical Processing Overview v1.3.1 Additions#future-enhancements-exif-metadata-integration]] for detailed implementation concepts.
+See [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] for detailed implementation.
 
-**3. Machine Learning Integration:**
+**3. Sensor Type Presets (✅ IMPLEMENTED in v1.5.0-v1.5.2):**
+
+- ✅ **`--sensor-type` option** (v1.5.0): Simplified NPF configuration with single parameter
+- ✅ **Medium format support** (v1.5.1): MF44X33 and MF54X40 sensor presets
+- ✅ **Sensor override validation** (v1.5.2): Automatic warning for misconfiguration
+
+**4. Fisheye Lens Correction (✅ IMPLEMENTED in v1.5.3):**
+
+- ✅ **`--fisheye` flag**: Equisolid angle projection compensation
+- ✅ **Position-dependent focal length**: Accounts for varying effective focal length
+- ✅ **Edge-based NPF calculation**: Uses worst-case (edge) focal length
+- ✅ **Trail length ratio**: Accounts for longer trails at image edges (~1.414×)
+
+See [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] for detailed implementation.
+
+**5. Machine Learning Integration:**
 
 - Train CNN classifier on labeled meteor dataset
 - Replace hand-crafted features with learned representations
 - Expected improvement: 95%+ recall, 98%+ precision
 - Potential architectures: ResNet, EfficientNet for binary classification
 
-**4. Adaptive Thresholding:**
+**6. Adaptive Thresholding:**
 
 - Per-image threshold adjustment based on local sky background
 - Account for atmospheric transparency variations across session
 - Handle gradual sky brightening (twilight, moonrise)
 
-**5. Multi-Meteor Handling:**
+**7. Multi-Meteor Handling:**
 
 - Current system processes each contour independently
 - Future: Detect and track multiple meteors in single frame
 - Support for meteor showers with high rates (>100/hour)
 
-**6. Radiometric Calibration:**
+**8. Radiometric Calibration:**
 
 - Convert RAW ADU values to physical flux units
 - Enable meteor magnitude estimation
 - Support for photometric analysis of meteor brightness
 
-**7. GPU Acceleration:**
+**9. GPU Acceleration:**
 
 - Port OpenCV operations to CUDA/OpenCL
 - Expected speedup: 5-10× on compatible hardware
@@ -1521,6 +1536,6 @@ While the current implementation provides strong performance, ongoing developmen
 
 ---
 
-*Document Version: 1.2*  
-*Last Updated: 2025-11-23*  
-*Software Version: 1.3.1*
+*Document Version: 1.3*  
+*Last Updated: 2025-12-02*  
+*Software Version: 1.5.3*

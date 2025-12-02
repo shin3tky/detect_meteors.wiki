@@ -1,4 +1,4 @@
-# Technical Processing Overview - v1.3.1 Additions
+# Technical Processing Overview - v1.3 Additions
 
 ## Auto-Parameter Estimation Extensions (v1.3.1)
 
@@ -373,11 +373,16 @@ def optimize_all_parameters(metadata, sample_images):
 4. **Batch compatibility**: Handle multiple cameras/lenses in same folder
 5. **Research metadata**: Record exact capture conditions in results
 
+**Note**: EXIF metadata integration was fully implemented in v1.4.1. See [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] for the complete implementation details.
+
 ---
 
 ## Document Version
 
-- **Version**: 1.1 (v1.3.1 additions)
-- **Last Updated**: 2025-11-23
-- **Software Version**: 1.3.1
+- **Version**: 1.2 (updated for v1.5.3)
+- **Last Updated**: 2025-12-02
+- **Software Version**: 1.5.3
 - **Main Document**: [[Technical Processing Overview|Technical Processing Overview]]
+- **Next Documents**: 
+  - [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]]
+  - [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]]

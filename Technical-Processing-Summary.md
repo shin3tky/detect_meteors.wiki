@@ -1,7 +1,7 @@
 # Automated Meteor Detection via Temporal Differencing and Physics-Based Parameter Optimization
 
 ## Abstract
-This paper presents a robust computer vision pipeline designed for the automated detection of meteors in sequential RAW astronomical images. The system addresses the challenge of distinguishing transient linear phenomena from static stellar backgrounds and sensor noise. The core methodology utilizes temporal differencing, morphological operations, and the Probabilistic Hough Transform to isolate candidate streaks. A key contribution of this work is the implementation of a hybrid parameter optimization framework: it combines statistical analysis of image noise distributions (v1.3.1) with a physics-based model using the NPF Rule and EXIF metadata (v1.4.1). This approach allows the system to dynamically adapt detection thresholds based on focal length, pixel pitch, and exposure time, significantly improving precision across varying optical setups.
+This paper presents a robust computer vision pipeline designed for the automated detection of meteors in sequential RAW astronomical images. The system addresses the challenge of distinguishing transient linear phenomena from static stellar backgrounds and sensor noise. The core methodology utilizes temporal differencing, morphological operations, and the Probabilistic Hough Transform to isolate candidate streaks. A key contribution of this work is the implementation of a hybrid parameter optimization framework: it combines statistical analysis of image noise distributions (v1.3.1) with a physics-based model using the NPF Rule and EXIF metadata (v1.4.1). Version 1.5.x extends this with sensor type presets for simplified configuration (v1.5.0), medium format support (v1.5.1), sensor override validation (v1.5.2), and fisheye lens correction using equisolid angle projection (v1.5.3). This approach allows the system to dynamically adapt detection thresholds based on focal length, pixel pitch, exposure time, and lens characteristics, significantly improving precision across varying optical setups.
 
 ---
 
@@ -33,7 +33,7 @@ Binary masks are generated from difference images and subjected to morphological
 
 ## 3. Physics-Based Parameter Optimization
 
-A significant innovation in software version 1.4.1 is the transition from empirical constants to scientifically grounded parameter selection.
+A significant innovation in software version 1.4.1 is the transition from empirical constants to scientifically grounded parameter selection. Version 1.5.x further extends this with sensor presets and fisheye lens correction.
 
 ### 3.1 The NPF Rule Integration
 To validate shooting conditions, the system implements the NPF Rule. The recommended maximum exposure time $t_{npf}$ is calculated as:
@@ -42,7 +42,28 @@ $$t_{npf} = \frac{35N + 30p}{f}$$
 
 Where $N$ is the aperture f-number, $p$ is the pixel pitch in micrometers, and $f$ is the focal length. The system extracts these values from EXIF metadata to assess if star trailing will interfere with detection, calculating an "overshoot factor" to adjust sensitivity thresholds dynamically.
 
-### 3.2 Dynamic Thresholding
+### 3.2 Sensor Type Presets (v1.5.0+)
+To simplify configuration, the system provides unified sensor presets that automatically set focal factor, sensor width, and pixel pitch:
+
+| Sensor Type | Sensor Width | Crop Factor | Pixel Pitch |
+|-------------|-------------|-------------|-------------|
+| 1INCH | 13.2mm | 2.7× | 2.4μm |
+| MFT | 17.3mm | 2.0× | 3.3μm |
+| APS-C | 23.5mm | 1.5× | 3.9μm |
+| FF | 36.0mm | 1.0× | 4.3μm |
+| MF44X33 | 43.8mm | 0.79× | 3.76μm |
+| MF54X40 | 53.4mm | 0.64× | 4.6μm |
+
+Individual CLI parameters can override preset values when needed, with automatic validation warning for significant deviations (v1.5.2).
+
+### 3.3 Fisheye Lens Correction (v1.5.3)
+For fisheye lenses using equisolid angle projection, the effective focal length varies across the image:
+
+$$f_{eff}(r) = f_{nominal} \times \cos\left(\frac{\theta}{2}\right)$$
+
+Where $\theta = 2 \times \arcsin\left(\frac{r}{2}\right)$ for normalized radius $r \in [0,1]$. At the image edge ($r=1$, $\theta=90°$), effective focal length is approximately $0.707 \times f_{nominal}$. The NPF calculation uses this edge value for conservative recommendations, and star trail estimation accounts for the ~1.414× longer trails at image corners.
+
+### 3.4 Dynamic Thresholding
 The detection thresholds are optimized using three distinct strategies:
 
 1.  **Difference Threshold ($\tau$):**
@@ -85,5 +106,21 @@ To support long-duration processing, the system maintains an atomic JSON progres
 ---
 
 ## 6. Conclusion
-The presented software (v1.4.1) offers a scientifically rigorous approach to automated meteor detection. By integrating EXIF metadata and the NPF rule, the system moves beyond arbitrary thresholding, adapting its detection logic to the physical reality of the optical setup. Future work includes machine learning integration to further classify transient events and GPU acceleration for real-time processing.
+The presented software (v1.5.3) offers a scientifically rigorous approach to automated meteor detection. By integrating EXIF metadata, the NPF rule, sensor type presets, and fisheye lens correction, the system moves beyond arbitrary thresholding, adapting its detection logic to the physical reality of the optical setup. The equisolid angle projection compensation enables accurate detection even with ultra-wide fisheye lenses commonly used for meteor shower observation. Future work includes machine learning integration to further classify transient events and GPU acceleration for real-time processing.
 
+---
+
+## References
+
+For detailed technical documentation, see:
+
+1. [[Technical Processing Overview|Technical Processing Overview]] - Complete algorithm documentation
+2. [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] - Auto-parameter estimation
+3. [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] - NPF Rule and EXIF integration
+4. [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] - Sensor presets and fisheye correction
+
+---
+
+*Document Version: 1.1*  
+*Last Updated: 2025-12-02*  
+*Software Version: 1.5.3*

@@ -1,4 +1,4 @@
-# Technical Processing Overview - v1.4.1 Additions
+# Technical Processing Overview - v1.4 Additions
 
 ## NPF Rule-based Scientific Optimization (v1.4.1)
 
@@ -855,7 +855,30 @@ Parameter Adjustments:
 
 ## 8. Future Enhancements
 
-### Planned for v1.5
+### Implemented in v1.5.x
+
+1. **Sensor Type Presets (✅ v1.5.0)**
+   - `--sensor-type` option for simplified configuration
+   - Unified presets: 1INCH, MFT, APS-C, APS-C_CANON, APS-H, FF
+   - Automatic setting of focal factor, sensor width, and pixel pitch
+
+2. **Medium Format Support (✅ v1.5.1)**
+   - MF44X33: Fujifilm GFX, Pentax 645Z, Hasselblad X2D (43.8×32.9mm)
+   - MF54X40: Hasselblad H6D-100c (53.4×40mm)
+   - Crop factors < 1.0 properly handled
+
+3. **Sensor Override Validation (✅ v1.5.2)**
+   - Warning when `--sensor-width` deviates >±30% from preset
+   - Warning when `--pixel-pitch` deviates >±50% from preset
+   - Helps catch accidental misconfiguration
+
+4. **Fisheye Lens Correction (✅ v1.5.3)**
+   - `--fisheye` flag for equisolid angle projection
+   - Position-dependent effective focal length
+   - NPF calculation uses edge (worst case) focal length
+   - Star trail ratio adjustment (~1.414× at edges)
+
+### Planned for v1.6+
 
 1. **Camera Model Database**
    - Automatic sensor detection from camera model
@@ -899,9 +922,9 @@ Parameter Adjustments:
 
 ## Document Version
 
-- **Version**: 1.0 (v1.4.1 additions)
-- **Last Updated**: 2025-11-24
-- **Software Version**: 1.4.1
+- **Version**: 1.1 (updated for v1.5.3)
+- **Last Updated**: 2025-12-02
+- **Software Version**: 1.5.3
 - **Main Document**: [[Technical Processing Overview|Technical Processing Overview]]
 
 ---
@@ -926,6 +949,7 @@ Parameter Adjustments:
    - Typical altitude: 80-120 km
    - Angular velocity varies with trajectory
 
-6. **Previous Documents**:
+6. **Related Documents**:
    - [[Technical Processing Overview|Technical Processing Overview]]
-   - [[v1.3.1 Additions|Technical Processing Overview v1.4.1 Additions]]
+   - [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]]
+   - [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]]
