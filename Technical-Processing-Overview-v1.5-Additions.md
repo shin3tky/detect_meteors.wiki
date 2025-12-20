@@ -945,4 +945,4 @@ These enhancements significantly improve usability while extending support to sp
 | Last Updated | 2025-12-20 |
 | Software Version | 1.5.13 |
 | Predecessor | [[Technical Processing Overview v1.4 Additions]] |
-| Successor | (Future versions) |
+| Successor | [[Technical Processing Overview v1.5 Architecture Additions]] |

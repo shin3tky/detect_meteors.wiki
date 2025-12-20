@@ -534,6 +534,7 @@ The modular architecture facilitates future extensions, including machine learni
 - [[Technical Processing Overview - v1.3 Additions|Technical Processing Overview v1.3 Additions]]
 - [[Technical Processing Overview - v1.4 Additions|Technical Processing Overview v1.4 Additions]]
 - [[Technical Processing Overview - v1.5 Additions|Technical Processing Overview v1.5 Additions]]
+- [[Technical Processing Overview - v1.5 Architecture Additions|Technical Processing Overview v1.5 Architecture Additions]]
 
 ---
 
