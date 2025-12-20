@@ -24,6 +24,8 @@ This overview emphasizes architectural understanding and core algorithmic princi
 - **v1.4 Additions**: NPF Rule integration and EXIF metadata extraction
 - **v1.5 Additions**: Sensor presets, medium format support, fisheye lens correction, plugin architecture, and internationalization (i18n)
 
+**Note regarding the Appendices (v1.3/v1.4)**: These sections are deliberately detailed to serve as both a historical record of the algorithm's evolution and a tutorial for contributors. They explain not just how the code works, but why specific architectural decisions were made, evolving from statistical estimation to physics-based optimization.
+
 ---
 
 ## 2. System Architecture Overview
