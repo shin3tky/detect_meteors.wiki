@@ -219,7 +219,7 @@ The NPF Rule accounts for three physical factors affecting star trailing:
 │    30 = Pixel pitch coefficient (Nyquist sampling, motion blur)             │
 │                                                                             │
 │  Physical Basis:                                                            │
-│    Earth's sidereal rotation: 15°/hour = 0.00417°/second                     │
+│    Earth's sidereal rotation: 15°/hour = 0.00417°/second                    │
 │    Maximum acceptable trail: ~1-2 pixels                                    │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
