@@ -496,7 +496,7 @@ The **equisolid angle projection** (等立体角射影) is the most common fishe
 │  Where:                                                                     │
 │    r = distance from image center (normalized: 0 at center, 1 at edge)      │
 │    f = nominal focal length                                                 │
-│    θ = angle from optical axis (0° at center, 90° at edge for 180° FOV)      │
+│    θ = angle from optical axis (0° at center, 90° at edge for 180° FOV)     │
 │                                                                             │
 │  Magnification (derivative):                                                │
 │                                                                             │
