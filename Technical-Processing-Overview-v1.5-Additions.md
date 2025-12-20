@@ -931,9 +931,9 @@ These enhancements significantly improve usability while extending support to sp
 
 ### Related Documents
 
-- [[Technical Processing Overview|Technical Processing Overview]]
-- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]]
-- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]]
+- [[Technical Processing Overview|Technical Processing Overview]] — Complete algorithm documentation
+- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
+- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
 
 ---
 
