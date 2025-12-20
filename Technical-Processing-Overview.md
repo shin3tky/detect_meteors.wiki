@@ -531,9 +531,9 @@ The modular architecture facilitates future extensions, including machine learni
 
 ### Related Documents
 
-- [[Technical Processing Overview - v1.3 Additions|Technical Processing Overview v1.3 Additions]]
-- [[Technical Processing Overview - v1.4 Additions|Technical Processing Overview v1.4 Additions]]
-- [[Technical Processing Overview - v1.5 Additions|Technical Processing Overview v1.5 Additions]]
+- [[Technical Processing Overview - v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
+- [[Technical Processing Overview - v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
+- [[Technical Processing Overview - v1.5 Additions|Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
 - [[Technical Processing Overview - v1.5 Architecture Additions|Technical Processing Overview v1.5 Architecture Additions]]
 
 ---
