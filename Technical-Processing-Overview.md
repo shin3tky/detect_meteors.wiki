@@ -22,7 +22,7 @@ This overview emphasizes architectural understanding and core algorithmic princi
 
 - **v1.3 Additions**: Auto-parameter estimation (diff_threshold, min_area, min_line_score)
 - **v1.4 Additions**: NPF Rule integration and EXIF metadata extraction
-- **v1.5 Additions**: Sensor presets, medium format support, and fisheye lens correction
+- **v1.5 Additions**: Sensor presets, medium format support, fisheye lens correction, plugin architecture, and internationalization (i18n)
 
 ---
 
