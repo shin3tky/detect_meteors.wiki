@@ -893,9 +893,9 @@ This scientific foundation enables more accurate and reliable meteor detection a
 
 ### Related Documents
 
-- [[Technical Processing Overview|Technical Processing Overview]]
-- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]]
-- [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]]
+- [[Technical Processing Overview|Technical Processing Overview]] — Complete algorithm documentation
+- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
+- [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
 
 ---
 
