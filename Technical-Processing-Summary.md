@@ -2,7 +2,7 @@
 
 ## Abstract
 
-This paper presents a robust computer vision pipeline designed for the automated detection of meteors in sequential RAW astronomical images. The system addresses the challenge of distinguishing transient linear phenomena from static stellar backgrounds and sensor noise. The core methodology utilizes temporal differencing, morphological operations, and the Probabilistic Hough Transform to isolate candidate streaks. A key contribution of this work is the implementation of a hybrid parameter optimization framework: it combines statistical analysis of image noise distributions (v1.3.1) with a physics-based model using the NPF Rule and EXIF metadata (v1.4.1). The v1.5.x series extends this foundation with sensor type presets for simplified configuration (v1.5.0), medium format support (v1.5.1), sensor override validation (v1.5.2), fisheye lens correction using equisolid angle projection (v1.5.3), and a modular plugin architecture for extensibility (v1.5.6–1.5.12). Version 1.5.13 introduces internationalization support for multilingual user interfaces. This approach allows the system to dynamically adapt detection thresholds based on focal length, pixel pitch, exposure time, and lens characteristics, significantly improving precision across varying optical setups.
+This paper presents a robust computer vision pipeline designed for the automated detection of meteors in sequential RAW astronomical images. The system addresses the challenge of distinguishing transient linear phenomena from static stellar backgrounds and sensor noise. The core methodology utilizes temporal differencing, morphological operations, and the Probabilistic Hough Transform to isolate candidate streaks. A key contribution of this work is the implementation of a hybrid parameter optimization framework: it combines statistical analysis of image noise distributions (v1.3.1) with a physics-based model using the NPF Rule and EXIF metadata (v1.4.1). The v1.5.x series extends this foundation with sensor type presets for simplified configuration (v1.5.0), medium format support (v1.5.1), sensor override validation (v1.5.2), fisheye lens correction using equisolid angle projection (v1.5.3), and a modular plugin architecture for extensibility (v1.5.6–1.5.12). Version 1.5.13 introduces internationalization support for multilingual user interfaces. The v1.6.x series modernizes the development toolchain (v1.6.0) and introduces schema versioning for plugin contracts along with multi-framework image support (v1.6.1). This approach allows the system to dynamically adapt detection thresholds based on focal length, pixel pitch, exposure time, and lens characteristics, significantly improving precision across varying optical setups.
 
 ---
 
@@ -10,7 +10,7 @@ This paper presents a robust computer vision pipeline designed for the automated
 
 The detection of meteors in astronomical survey data is traditionally hindered by the high volume of image data and the presence of noise sources such as satellites, aircraft, and cosmic rays. This software implements a sophisticated processing pipeline to identify meteor candidates from RAW sensor data.
 
-The system evolves beyond simple thresholding by incorporating "Auto-Parameter Estimation" and "Scientific Optimization." By leveraging the NPF Rule and analyzing star trail physics, the algorithm distinguishes between Earth-rotation-induced star movement and actual meteor trajectories, ensuring high detection sensitivity while minimizing false positives. Recent versions (1.5.6+) introduce a plugin architecture that enables customization of input loaders, detection algorithms, and output handlers, facilitating integration with diverse imaging systems and workflows.
+The system evolves beyond simple thresholding by incorporating "Auto-Parameter Estimation" and "Scientific Optimization." By leveraging the NPF Rule and analyzing star trail physics, the algorithm distinguishes between Earth-rotation-induced star movement and actual meteor trajectories, ensuring high detection sensitivity while minimizing false positives. The v1.5.x series introduced a plugin architecture that enables customization of input loaders, detection algorithms, and output handlers, facilitating integration with diverse imaging systems and workflows. The v1.6.x series further enhances this architecture with schema versioning and multi-framework image type support, preparing the foundation for ML-based detector plugins.
 
 ---
 
@@ -22,7 +22,7 @@ The processing pipeline is designed for high-throughput batch processing using p
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
-│                        DETECT METEORS CLI v1.5.13                               │
+│                        DETECT METEORS CLI v1.6.1                                │
 │                     Automated Meteor Detection Pipeline                         │
 └─────────────────────────────────────────────────────────────────────────────────┘
 
@@ -238,7 +238,7 @@ The system employs Abstract Base Classes (ABC) following a migration from Protoc
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                     Plugin Architecture (v1.5.12)                   │
+│                     Plugin Architecture (v1.6.1)                    │
 ├─────────────────────────────────────────────────────────────────────┤
 │                                                                     │
 │   ┌─────────────────┐   ┌─────────────────┐   ┌─────────────────┐   │
@@ -274,6 +274,24 @@ The system employs Abstract Base Classes (ABC) following a migration from Protoc
 ### 5.3 Registry System (v1.5.11)
 
 Plugin registries provide case-insensitive lookup and automatic discovery. Names like "raw", "RAW", and "Raw" all resolve to the same loader, improving usability and reducing configuration errors.
+
+### 5.4 Schema Versioning and Multi-Framework Support (v1.6.1)
+
+Version 1.6.1 introduces schema versioning to plugin contracts, enabling gradual migration of detector plugins without breaking changes.
+
+**DetectionContext and DetectionResult:** Both dataclasses now include a `schema_version` field (currently version 1) for forward-compatible evolution. Downstream consumers can check the version before processing.
+
+**ImageLike Type Alias:** The system now supports multiple image frameworks through the `ImageLike` type:
+
+```python
+ImageLike = Union[np.ndarray, torch.Tensor, PIL.Image.Image]
+```
+
+This prepares the plugin architecture for ML-based detectors using PyTorch or TensorFlow. The `ensure_numpy()` utility provides type-safe conversion to numpy arrays when needed.
+
+**DetectionResult Enhancements:**
+- `metrics` field for standardized detector diagnostics (duration_ms, num_contours, mask_area, hough_votes)
+- `to_dict()` method for JSON serialization support
 
 ---
 
@@ -316,15 +334,24 @@ The system utilizes a `ProcessPoolExecutor` to distribute image batches across a
 
 To support long-duration processing, the system maintains an atomic JSON progress file containing a SHA-256 hash of the processing parameters. This ensures that processing can be interrupted and resumed without data loss or parameter inconsistency. Version 1.5.13 adds progress file normalization helpers for cross-platform compatibility.
 
-### 7.3 Code Quality (v1.5.8–1.5.9)
+### 7.3 Code Quality and Development Toolchain
 
-The codebase follows modern Python standards including flake8 linting, Black formatting, and pre-commit hooks. Configuration follows PEP 621 standards using `pyproject.toml` for project metadata and build system configuration.
+The codebase follows modern Python standards with comprehensive tooling:
+
+**v1.5.8–1.5.9:** Introduced flake8 linting, Black formatting, and pre-commit hooks. Configuration follows PEP 621 standards using `pyproject.toml` for project metadata and build system configuration.
+
+**v1.6.0 (Toolchain Modernization):** Migrated from pip/black/flake8 to uv/ruff for faster, unified development workflow:
+- **uv**: Rust-based Python package manager (10-100× faster than pip)
+- **Ruff**: Rust-based linter and formatter replacing both Black and flake8
+- Unified configuration in `pyproject.toml` (removed `.flake8`)
+- Updated `.pre-commit-config.yaml` to use local Ruff hooks
+- Simplified developer setup: `uv sync --all-extras` installs everything
 
 ---
 
 ## 8. Version History
 
-The following table summarizes major features introduced in each version of the v1.5.x series:
+The following table summarizes major features introduced in each version:
 
 | Version | Date       | Key Features                                                        |
 |---------|------------|---------------------------------------------------------------------|
@@ -334,22 +361,24 @@ The following table summarizes major features introduced in each version of the 
 | 1.5.3   | 2025-12-02 | Fisheye lens correction (equisolid angle projection)                |
 | 1.5.4   | 2025-12-03 | ROI display improvement, NOTICE document                            |
 | 1.5.5   | 2025-12-05 | Code architecture refactoring, meteor_core package                  |
-| 1.5.6   | 2025-12-06 | Plugin architecture design (inputs/outputs/detectors)               |
-| 1.5.7   | 2025-12-07 | Enhanced type safety with TypedDict                                 |
-| 1.5.8   | 2025-12-08 | Code quality improvements (flake8, Black, pre-commit)               |
+| 1.5.6   | 2025-12-07 | Plugin architecture design (inputs/outputs/detectors)               |
+| 1.5.7   | 2025-12-08 | Progress metadata enrichment (params, ROI, processing_params)       |
+| 1.5.8   | 2025-12-09 | Code quality improvements (flake8, Black, pre-commit)               |
 | 1.5.9   | 2025-12-10 | PEP 621 project configuration (pyproject.toml)                      |
 | 1.5.10  | 2025-12-11 | Protocol → ABC migration for plugin architecture                    |
-| 1.5.11  | 2025-12-12 | Case-insensitive registry lookup, plugin directory standardization  |
-| 1.5.12  | 2025-12-18 | Unified plugin registries, enhanced error handling                  |
+| 1.5.11  | 2025-12-15 | Case-insensitive registry lookup, plugin directory standardization  |
+| 1.5.12  | 2025-12-18 | Custom exception hierarchy, diagnostic reporting, structured logging|
 | 1.5.13  | 2025-12-19 | Internationalization (i18n) with English/Japanese support           |
+| 1.6.0   | 2025-12-21 | Development toolchain modernization (uv/ruff)                       |
+| 1.6.1   | 2025-12-22 | Schema versioning, ImageLike type, DetectionResult metrics          |
 
 ---
 
 ## 9. Conclusion
 
-The presented software (v1.5.13) offers a scientifically rigorous approach to automated meteor detection. By integrating EXIF metadata, the NPF rule, sensor type presets, and fisheye lens correction, the system moves beyond arbitrary thresholding, adapting its detection logic to the physical reality of the optical setup. The equisolid angle projection compensation enables accurate detection even with ultra-wide fisheye lenses commonly used for meteor shower observation.
+The presented software (v1.6.1) offers a scientifically rigorous approach to automated meteor detection. By integrating EXIF metadata, the NPF rule, sensor type presets, and fisheye lens correction, the system moves beyond arbitrary thresholding, adapting its detection logic to the physical reality of the optical setup. The equisolid angle projection compensation enables accurate detection even with ultra-wide fisheye lenses commonly used for meteor shower observation.
 
-The modular plugin architecture introduced in v1.5.6 and refined through v1.5.12 provides extensibility for diverse imaging systems, from consumer cameras to professional medium format systems. Internationalization support (v1.5.13) enhances accessibility for a global user base while maintaining system integrity through consistent technical output.
+The modular plugin architecture introduced in v1.5.6 and refined through v1.6.1 provides extensibility for diverse imaging systems, from consumer cameras to professional medium format systems. Schema versioning and multi-framework image support (v1.6.1) prepare the architecture for ML-based detector integration. Internationalization support (v1.5.13) enhances accessibility for a global user base while maintaining system integrity through consistent technical output. The modernized development toolchain (v1.6.0) improves contributor experience with faster dependency management and unified code quality tools.
 
 Future development targets the v2.0 stable release, which will include machine learning integration for transient event classification and potential GPU acceleration for real-time processing capabilities.
 
@@ -368,6 +397,6 @@ For detailed technical documentation, consult the following resources:
 
 ---
 
-*Document Version: 2.0*  
-*Last Updated: 2025-12-20*  
-*Software Version: 1.5.13*
+*Document Version: 2.1*  
+*Last Updated: 2025-12-22*  
+*Software Version: 1.6.1*
