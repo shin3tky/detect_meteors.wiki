@@ -75,10 +75,10 @@ The detection algorithm follows a sequential multi-stage pipeline, where each st
  │ STAGE 3: Binarization & Thresholding                                     │
  │                                                                          │
  │   Difference Image      Binary Mask         Threshold Selection          │
- │  ┌──────────────┐     ┌──────────────┐     ┌─────────────────────┐       │
- │  │ ░░░▓▓░░░░░░░ │     │ ░░░██░░░░░░░ │     │ Manual: --diff-thr  │       │
+ │  ┌──────────────┐     ┌──────────────┐     ┌──────────────────────┐      │
+ │  │ ░░░▓▓░░░░░░░ │     │ ░░░██░░░░░░░ │     │ Manual: --diff-thr   │      │
  │  │ ░░░░▓▓░░░░░░ │ ──▶ │ ░░░░██░░░░░░ │     │ Auto:   --auto-params│      │
- │  │ ░░░░░▓▓░░░░░ │     │ ░░░░░██░░░░░ │     └─────────────────────┘       │
+ │  │ ░░░░░▓▓░░░░░ │     │ ░░░░░██░░░░░ │     └──────────────────────┘      │
  │  └──────────────┘     └──────────────┘                                   │
  │                                                                          │
  │  M(x,y) = 255 if D(x,y) > τ, else 0                                      │
