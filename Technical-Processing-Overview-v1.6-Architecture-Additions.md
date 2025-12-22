@@ -6,7 +6,7 @@
 
 Version 1.6.1 introduces a restructured detector contract to address limitations in the v1.5.x API that hindered detector extensibility and future ML integration. The core changes are `DetectionContext` and `DetectionResult` dataclasses that replace positional parameter passing with structured bundles, `ImageLike` type alias for multi-framework image support, and schema versioning for forward-compatible evolution. This document explains the design rationale, compares previous and new approaches, and describes the tradeoffs considered.
 
-Development tooling was also modernized in v1.6.0 (pip/black/flake8 → uv/Ruff); see [[RELEASE_NOTES_1.6|RELEASE_NOTES 1.6.0]] for details.
+Development tooling was also modernized in v1.6.0 (pip/black/flake8 → uv/Ruff); see [RELEASE_NOTES_1.6](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.6.md) for details.
 
 For the complete system architecture, see [[Technical Processing Overview|Technical Processing Overview]].
 
