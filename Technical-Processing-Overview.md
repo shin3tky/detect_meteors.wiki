@@ -513,23 +513,23 @@ The modular architecture facilitates future extensions, including machine learni
 
 ### Computer Vision
 
-1. Suzuki, S. & Abe, K. (1985). "Topological Structural Analysis of Digitized Binary Images by Border Following." *Computer Vision, Graphics, and Image Processing*, 30(1), 32-46.
+1. Suzuki, S. & Abe, K. (1985). "Topological Structural Analysis of Digitized Binary Images by Border Following." *Computer Vision, Graphics, and Image Processing*, 30(1), 32-46. DOI: 10.1016/0734-189X(85)90016-7
 
-2. Duda, R. O. & Hart, P. E. (1972). "Use of the Hough Transformation to Detect Lines and Curves in Pictures." *Communications of the ACM*, 15(1), 11-15.
+2. Duda, R. O. & Hart, P. E. (1972). "Use of the Hough Transformation to Detect Lines and Curves in Pictures." *Communications of the ACM*, 15(1), 11-15. DOI: 10.1145/361237.361242
 
-3. Haralick, R. M., Sternberg, S. R., & Zhuang, X. (1987). "Image Analysis Using Mathematical Morphology." *IEEE Transactions on Pattern Analysis and Machine Intelligence*, PAMI-9(4), 532-550.
+3. Haralick, R. M., Sternberg, S. R., & Zhuang, X. (1987). "Image Analysis Using Mathematical Morphology." *IEEE Transactions on Pattern Analysis and Machine Intelligence*, PAMI-9(4), 532-550. DOI: 10.1109/TPAMI.1987.4767941
 
 ### Astronomical Applications
 
-4. Molau, S., Rendtel, J., & Gural, P. (2002). "Automated Meteor Detection and Classification." *Proceedings of the International Meteor Conference*, ESA SP-495.
+4. Molau, S., Rendtel, J., & Gural, P. (2002). "Automated Meteor Detection and Classification." *Proceedings of the International Meteor Conference*, ESA SP-495, European Space Agency.
 
-5. Gural, P. S. (2004). "Algorithms for Automated Detection and Tracking of Meteors." *Earth, Moon, and Planets*, 95(1), 541-558.
+5. Gural, P. S. (2004). "Algorithms for Automated Detection and Tracking of Meteors." *Earth, Moon, and Planets*, 95(1), 541-558. DOI: 10.1007/s11038-005-1255-5
 
 ### Astrophotography
 
 6. Michaud, F. (2016). "La Règle NPF / NPF Rule." Société Astronomique du Havre. https://sahavre.fr/wp/regle-npf-rule/
 
-7. Kannala, J. & Brandt, S. S. (2006). "A Generic Camera Model and Calibration Method for Conventional, Wide-Angle, and Fish-Eye Lenses." *IEEE Transactions on Pattern Analysis and Machine Intelligence*, 28(8), 1335-1340.
+7. Kannala, J. & Brandt, S. S. (2006). "A Generic Camera Model and Calibration Method for Conventional, Wide-Angle, and Fish-Eye Lenses." *IEEE Transactions on Pattern Analysis and Machine Intelligence*, 28(8), 1335-1340. DOI: 10.1109/TPAMI.2006.153
 
 ### Related Documents
 
