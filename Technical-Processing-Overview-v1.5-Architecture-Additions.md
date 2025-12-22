@@ -953,10 +953,10 @@ These enhancements establish a solid foundation for the v2.0 stable release, ena
 
 ### Related Documents
 
-- [[Technical Processing Overview|Technical Processing Overview]]
-- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]]
-- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]]
-- [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]]
+- [[Technical Processing Overview|Technical Processing Overview]] - Main system architecture and algorithms
+- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] - Auto-parameter estimation methodology
+- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] - NPF Rule and EXIF metadata integration
+- [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] - Sensor presets and fisheye correction
 
 ---
 
@@ -968,4 +968,4 @@ These enhancements establish a solid foundation for the v2.0 stable release, ena
 | Last Updated | 2025-12-20 |
 | Software Version | 1.5.13 |
 | Predecessor | [[Technical Processing Overview v1.5 Additions]] |
-| Successor | (Future versions) |
+| Successor | [[Technical Processing Overview v1.6 Architecture Additions]] |
