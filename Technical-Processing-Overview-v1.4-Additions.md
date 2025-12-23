@@ -161,14 +161,14 @@ The system employs a fallback chain for maximum RAW format compatibility:
 
 | Metadata Field | EXIF Tag Name | Tag ID | Processing |
 |---------------|---------------|--------|------------|
-| `focal_length` | FocalLength | 37386 | `float(value)` |
-| `focal_length_35mm` | FocalLengthIn35mmFilm | 41989 | `int(value)` |
-| `iso` | ISOSpeedRatings | 34855 | `int(value)` |
-| `exposure_time` | ExposureTime | 33434 | `float(num/denom)` |
-| `f_number` | FNumber | 33437 | `float(num/denom)` |
-| `camera_make` | Make | 271 | `str(value)` |
-| `camera_model` | Model | 272 | `str(value)` |
-| `lens_model` | LensModel | 42036 | `str(value)` |
+| `focal_length` | FocalLength | 0x920a (37386) | `float(value)` |
+| `focal_length_35mm` | FocalLengthIn35mmFilm | 0xa405 (41989) | `int(value)` |
+| `iso` | ISOSpeedRatings | 0x8827 (34855) | `int(value)` |
+| `exposure_time` | ExposureTime | 0x829a (33434) | `float(num/denom)` |
+| `f_number` | FNumber | 0x829d (33437) | `float(num/denom)` |
+| `camera_make` | Make | 0x010f (271) | `str(value)` |
+| `camera_model` | Model | 0x0110 (272) | `str(value)` |
+| `lens_model` | LensModel | 0xa434 (42036) | `str(value)` |
 
 ### 2.5 Fallback Defaults
 
