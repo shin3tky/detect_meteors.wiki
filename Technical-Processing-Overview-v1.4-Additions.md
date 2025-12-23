@@ -878,7 +878,7 @@ This scientific foundation enables more accurate and reliable meteor detection a
 
 2. Michaud, F. (2017). "Les coulisses de la règle NPF." https://sahavre.fr/wp/les-coulisses-de-la-regle-npf/
 
-3. National Parks at Night. "The New Rule for Shooting the Sharpest Stars in the Sky." https://www.nationalparksatnight.com/
+3. National Parks at Night. "The New Rule for Shooting the Sharpest Stars in the Sky." https://www.nationalparksatnight.com/blog/2019/4/13/new-rule-for-shooting-the-sharpest-stars-in-the-sky
 
 ### Astronomical Physics
 
