@@ -482,7 +482,7 @@ Without correction, NPF calculations based on nominal focal length are:
 
 ### 5.2 Equisolid Angle Projection
 
-The **equisolid angle projection** (等立体角射影) is the most common fisheye projection model. It preserves area relationships:
+The **equisolid angle projection** is the most common fisheye projection model. It preserves area relationships:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
