@@ -73,9 +73,10 @@ This document covers:
                     ┌─────────────────────────────┐
                     │     Discovery Mechanisms    │
                     ├─────────────────────────────┤
-                    │ 1. Entry Points (setup.py)  │
-                    │ 2. Plugin Directory Scan    │
-                    │ 3. Runtime Registration     │
+                    │ 1. Built-in Plugins         │
+                    │ 2. Entry Points             │
+                    │ 3. Plugin Directory         │
+                    │ 4. Runtime Registration     │
                     └─────────────────────────────┘
 ```
 
@@ -149,44 +150,82 @@ The plugin architecture addresses several key requirements:
 
 ### 2.3 Discovery Mechanisms
 
-Plugins are discovered through three mechanisms, applied in priority order:
+Plugins are loaded through a two-phase system: **discovery** (populating the registry) and **resolution** (looking up plugins by name). Understanding this distinction is important for predictable plugin loading.
+
+#### Discovery Order
+
+During the discovery phase (`Registry.discover()`), plugins are loaded in this order. Duplicates warn but don't overwrite:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                      PLUGIN DISCOVERY PRIORITY                              │
+│                         PLUGIN DISCOVERY ORDER                              │
 └─────────────────────────────────────────────────────────────────────────────┘
 
-  PRIORITY 1: Runtime Registration (Highest)
+  PHASE 1: Built-in Plugins
   ┌─────────────────────────────────────────────────────────────────────────┐
-  │  InputRegistry.register(MyCustomLoader)                                 │
-  │  DetectorRegistry.register(MyMLDetector)                                │
-  │                                                                         │
-  │  • For testing and dynamic plugin loading                               │
-  │  • Overrides all other sources                                          │
+  │  • RawImageLoader (input)                                               │
+  │  • HoughDetector, SimpleThresholdDetector (detector)                    │
+  │  • FileOutputHandler (output)                                           │
   └─────────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
-  PRIORITY 2: Entry Points
+  PHASE 2: Entry Points (sorted alphabetically by entry-point name)
   ┌─────────────────────────────────────────────────────────────────────────┐
-  │  # setup.py or pyproject.toml                                           │
-  │  [project.entry-points."meteor_core.inputs"]                            │
+  │  # pyproject.toml                                                       │
+  │  [project.entry-points."detect_meteors.input"]                          │
   │  my_loader = "my_package.loaders:MyLoader"                              │
+  │                                                                         │
+  │  [project.entry-points."detect_meteors.detector"]                       │
+  │  my_detector = "my_package.detectors:MyDetector"                        │
+  │                                                                         │
+  │  [project.entry-points."detect_meteors.output"]                         │
+  │  my_handler = "my_package.handlers:MyHandler"                           │
   │                                                                         │
   │  • Standard Python package discovery                                    │
   │  • Works with pip-installed packages                                    │
   └─────────────────────────────────────────────────────────────────────────┘
                                     │
                                     ▼
-  PRIORITY 3: Plugin Directory (Lowest)
+  PHASE 3: Plugin Directories (sorted alphabetically by filename)
   ┌─────────────────────────────────────────────────────────────────────────┐
-  │  meteor_core/                                                           │
-  │    inputs/plugins/                                                      │
+  │  ~/.detect_meteors/                                                     │
+  │    input_plugins/                                                       │
   │      my_loader.py  ← Auto-discovered                                    │
-  │    detectors/plugins/                                                   │
+  │    detector_plugins/                                                    │
   │      my_detector.py                                                     │
+  │    output_plugins/                                                      │
+  │      my_handler.py                                                      │
   │                                                                         │
-  │  • For local/development plugins                                        │
+  │  • For local/user plugins                                               │
   │  • No package installation required                                     │
+  │  • Classes with plugin_name auto-registered (no manual register() call) │
+  └─────────────────────────────────────────────────────────────────────────┘
+```
+
+#### Resolution Priority
+
+When looking up a plugin via `Registry.get(name)`, the resolution order differs from discovery:
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                       PLUGIN RESOLUTION PRIORITY                            │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+  PRIORITY 1: Runtime Registration (Highest)
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │  LoaderRegistry.register(MyCustomLoader)                                │
+  │  DetectorRegistry.register(MyMLDetector)                                │
+  │                                                                         │
+  │  • For testing and dynamic plugin loading                               │
+  │  • Takes precedence over discovered plugins with same name              │
+  └─────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+  PRIORITY 2: Discovered Plugins
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │  • Built-in plugins                                                     │
+  │  • Entry point plugins                                                  │
+  │  • Plugin directory plugins                                             │
   └─────────────────────────────────────────────────────────────────────────┘
 ```
 
