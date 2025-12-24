@@ -4,7 +4,7 @@ This page lists major meteor showers observable from December 1, 2025 onwards, w
 
 ## December 2025
 
-### Geminids
+### Geminids ♊
 - **Peak Date**: December 13-14, 2025
 - **Peak Time (JST)**: Best viewing after 22:00 JST on Dec 13 through dawn on Dec 14
 - **Moon Phase**: Waning Crescent (30% illuminated)
