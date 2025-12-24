@@ -40,7 +40,7 @@ This page lists major meteor showers observable throughout 2026, with times adju
 
 ## May 2026
 
-### Eta Aquariids
+### Eta Aquariids ♒
 - **Peak Date**: May 5-6, 2026
 - **Peak Time (JST)**: May 5, 2026 at 12:51 JST (predicted peak: 03:51 UTC May 5)
 - **Moon Phase**: Waning Gibbous (84% illuminated)
@@ -109,7 +109,7 @@ This page lists major meteor showers observable throughout 2026, with times adju
 
 ## November 2026
 
-### Southern Taurids
+### Southern Taurids ♉
 - **Peak Date**: November 4-5, 2026
 - **Peak Time (JST)**: November 5, 2026 at 09:22 JST (predicted peak: 00:22 UTC Nov 5)
 - **Moon Phase**: Waning Crescent (18% illuminated)
@@ -123,7 +123,7 @@ This page lists major meteor showers observable throughout 2026, with times adju
 - **Visibility**: Both hemispheres
 - **Notes**: Long-lasting shower with low rates but often produces bright fireballs. Overlaps with Northern Taurids in late October/early November.
 
-### Northern Taurids
+### Northern Taurids ♉
 - **Peak Date**: November 11-12, 2026
 - **Peak Time (JST)**: November 9, 2026 at 15:59 JST (predicted peak: 06:59 UTC Nov 9)
 - **Moon Phase**: New Moon (minimal interference)
@@ -137,7 +137,7 @@ This page lists major meteor showers observable throughout 2026, with times adju
 - **Visibility**: Both hemispheres
 - **Notes**: Similar to Southern Taurids. When both showers are active simultaneously (late October - early November), notable increase in fireball activity. Very long-lasting shower.
 
-### Leonids
+### Leonids ♌
 - **Peak Date**: November 17-18, 2026
 - **Peak Time (JST)**: November 17-18 morning hours
 - **Moon Phase**: Minimal interference expected
@@ -155,7 +155,7 @@ This page lists major meteor showers observable throughout 2026, with times adju
 
 ## December 2026
 
-### Geminids
+### Geminids ♊
 - **Peak Date**: December 13-14, 2026
 - **Peak Time (JST)**: December 14 morning hours
 - **Moon Phase**: Minimal interference expected
