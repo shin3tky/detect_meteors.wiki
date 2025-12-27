@@ -2,7 +2,7 @@
 
 ## Abstract
 
-This paper presents a robust computer vision pipeline designed for the automated detection of meteors in sequential RAW astronomical images. The system addresses the challenge of distinguishing transient linear phenomena from static stellar backgrounds and sensor noise. The core methodology utilizes temporal differencing, morphological operations, and the Probabilistic Hough Transform to isolate candidate streaks. A key contribution of this work is the implementation of a hybrid parameter optimization framework: it combines statistical analysis of image noise distributions (v1.3.1) with a physics-based model using the NPF Rule and EXIF metadata (v1.4.1). The v1.5.x series extends this foundation with sensor type presets for simplified configuration (v1.5.0), medium format support (v1.5.1), sensor override validation (v1.5.2), fisheye lens correction using equisolid angle projection (v1.5.3), and a modular plugin architecture for extensibility (v1.5.6–1.5.12). Version 1.5.13 introduces internationalization support for multilingual user interfaces. The v1.6.x series modernizes the development toolchain (v1.6.0) and introduces schema versioning for plugin contracts along with multi-framework image support (v1.6.1). This approach allows the system to dynamically adapt detection thresholds based on focal length, pixel pitch, exposure time, and lens characteristics, significantly improving precision across varying optical setups.
+This paper presents a robust computer vision pipeline designed for the automated detection of meteors in sequential RAW astronomical images. The system addresses the challenge of distinguishing transient linear phenomena from static stellar backgrounds and sensor noise. The core methodology utilizes temporal differencing, morphological operations, and the Probabilistic Hough Transform to isolate candidate streaks. A key contribution of this work is the implementation of a hybrid parameter optimization framework: it combines statistical analysis of image noise distributions (v1.3.1) with a physics-based model using the NPF Rule and EXIF metadata (v1.4.1). The v1.5.x series extends this foundation with sensor type presets for simplified configuration (v1.5.0), medium format support (v1.5.1), sensor override validation (v1.5.2), fisheye lens correction using equisolid angle projection (v1.5.3), and a modular plugin architecture for extensibility (v1.5.6–1.5.13). The v1.6.x series modernizes the development toolchain (v1.6.0), introduces schema versioning for plugin contracts along with multi-framework image support (v1.6.1), adds pipeline configuration files and CLI plugin selection (v1.6.5), and implements a comprehensive pipeline hook system with centralized HookRegistry (v1.6.6). This approach allows the system to dynamically adapt detection thresholds based on focal length, pixel pitch, exposure time, and lens characteristics, significantly improving precision across varying optical setups.
 
 ---
 
@@ -10,7 +10,7 @@ This paper presents a robust computer vision pipeline designed for the automated
 
 The detection of meteors in astronomical survey data is traditionally hindered by the high volume of image data and the presence of noise sources such as satellites, aircraft, and cosmic rays. This software implements a sophisticated processing pipeline to identify meteor candidates from RAW sensor data.
 
-The system evolves beyond simple thresholding by incorporating "Auto-Parameter Estimation" and "Scientific Optimization." By leveraging the NPF Rule and analyzing star trail physics, the algorithm distinguishes between Earth-rotation-induced star movement and actual meteor trajectories, ensuring high detection sensitivity while minimizing false positives. The v1.5.x series introduced a plugin architecture that enables customization of input loaders, detection algorithms, and output handlers, facilitating integration with diverse imaging systems and workflows. The v1.6.x series further enhances this architecture with schema versioning and multi-framework image type support, preparing the foundation for ML-based detector plugins.
+The system evolves beyond simple thresholding by incorporating "Auto-Parameter Estimation" and "Scientific Optimization." By leveraging the NPF Rule and analyzing star trail physics, the algorithm distinguishes between Earth-rotation-induced star movement and actual meteor trajectories, ensuring high detection sensitivity while minimizing false positives. The v1.5.x series introduced a plugin architecture that enables customization of input loaders, detection algorithms, and output handlers, facilitating integration with diverse imaging systems and workflows. The v1.6.x series further enhances this architecture with schema versioning, multi-framework image type support, pipeline configuration files, and a comprehensive hook system for pipeline extensibility, preparing the foundation for ML-based detector plugins and advanced telemetry.
 
 ---
 
@@ -22,7 +22,7 @@ The processing pipeline is designed for high-throughput batch processing using p
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
-│                        DETECT METEORS CLI v1.6.1                                │
+│                        DETECT METEORS CLI v1.6.6                                │
 │                     Automated Meteor Detection Pipeline                         │
 └─────────────────────────────────────────────────────────────────────────────────┘
 
@@ -228,70 +228,294 @@ where $R_{min}$ is typically 3.0. This dual-criterion approach effectively rejec
 
 ---
 
-## 5. Plugin Architecture (v1.5.6+)
+## 5. Plugin and Hook Architecture (v1.5.6–v1.6.6)
 
-Version 1.5.6 introduces a modular plugin architecture designed to accommodate diverse imaging systems and workflows. This architecture preparation targets the v2.0 stable release.
+Version 1.5.6 introduces a modular plugin architecture designed to accommodate diverse imaging systems and workflows. The v1.6.x series extends this with pipeline hook integration (v1.6.6), configuration file support (v1.6.5), and schema versioning (v1.6.1), targeting the v2.0 stable release.
 
-### 5.1 Architecture Design
+### 5.1 Architecture Overview
 
-The system employs Abstract Base Classes (ABC) following a migration from Protocol-based interfaces in v1.5.10. This design choice improves developer experience by providing explicit inheritance hierarchies and clearer error messages during plugin development.
+The plugin system is designed with **loose coupling** between three distinct processing layers (Input, Detection, Output), each communicating through well-defined data contracts. Version 1.6.6 adds a **pipeline hook system** that enables cross-cutting concerns such as telemetry, filtering, and transformation without modifying core plugin logic.
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                     Plugin Architecture (v1.6.1)                    │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│   ┌─────────────────┐   ┌─────────────────┐   ┌─────────────────┐   │
-│   │  INPUT LOADERS  │   │    DETECTORS    │   │ OUTPUT HANDLERS │   │
-│   │  (ABC-based)    │   │  (ABC-based)    │   │  (ABC-based)    │   │
-│   └────────┬────────┘   └────────┬────────┘   └────────┬────────┘   │
-│            │                     │                     │            │
-│            ▼                     ▼                     ▼            │
-│   ┌─────────────────┐   ┌─────────────────┐   ┌─────────────────┐   │
-│   │ LoaderRegistry  │   │ DetectorRegistry│   │ OutputRegistry  │   │
-│   │ (case-insens.)  │   │ (case-insens.)  │   │ (case-insens.)  │   │
-│   └────────┬────────┘   └────────┬────────┘   └────────┬────────┘   │
-│            │                     │                     │            │
-│            ▼                     ▼                     ▼            │
-│   ┌─────────────────────────────────────────────────────────────┐   │
-│   │                    DISCOVERY MECHANISMS                     │   │
-│   │  • Entry points (setuptools/importlib.metadata)             │   │
-│   │  • Plugin directories (~/.detect_meteors/*_plugins/)        │   │
-│   │  • Built-in implementations                                 │   │
-│   └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                      Plugin + Hook Architecture (v1.6.6)                        │
+├─────────────────────────────────────────────────────────────────────────────────┤
+│                                                                                 │
+│   ┌───────────────────┐   ┌───────────────────┐   ┌───────────────────┐         │
+│   │   Input Layer     │   │  Detection Layer  │   │   Output Layer    │         │
+│   │  (Input Loaders)  │──▶│    (Detectors)    │──▶│ (Output Handlers) │         │
+│   └───────────────────┘   └───────────────────┘   └───────────────────┘         │
+│           │                        │                        │                   │
+│           ▼                        ▼                        ▼                   │
+│    ┌─────────────┐         ┌───────────────┐        ┌─────────────┐             │
+│    │InputContext │         │DetectionResult│        │OutputResult │             │
+│    └─────────────┘         └───────────────┘        └─────────────┘             │
+│                                                                                 │
+│  ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─    │
+│                                                                                 │
+│   ┌─────────────────────────────────────────────────────────────────────────┐   │
+│   │                    HOOK SYSTEM (v1.6.6)                                 │   │
+│   │                                                                         │   │
+│   │   ┌─────────────────┐   ┌─────────────────┐   ┌─────────────────────┐   │   │
+│   │   │  HookRegistry   │   │ Pipeline Hooks  │   │ Output Handler      │   │   │
+│   │   │  (discovery)    │   │ (4 hook points) │   │ Lifecycle Hooks     │   │   │
+│   │   └─────────────────┘   └─────────────────┘   └─────────────────────┘   │   │
+│   │                                                                         │   │
+│   └─────────────────────────────────────────────────────────────────────────┘   │
+│                                                                                 │
+│  ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─    │
+│                                                                                 │
+│   ┌─────────────────────────────────────────────────────────────────────────┐   │
+│   │                    REGISTRIES & DISCOVERY                               │   │
+│   │                                                                         │   │
+│   │   ┌───────────────┐  ┌────────────────┐  ┌────────────────────────┐     │   │
+│   │   │LoaderRegistry │  │DetectorRegistry│  │OutputHandlerRegistry   │     │   │
+│   │   │(case-insens.) │  │(case-insens.)  │  │(case-insens.)          │     │   │
+│   │   └───────────────┘  └────────────────┘  └────────────────────────┘     │   │
+│   │                                                                         │   │
+│   │   Discovery: Entry points | Plugin directories | Built-in | Runtime     │   │
+│   └─────────────────────────────────────────────────────────────────────────┘   │
+│                                                                                 │
+└─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 5.2 Plugin Categories
 
-**Input Loaders:** Handle various image sources including RAW files, video frames, and pre-processed images. The default `RawImageLoader` processes Bayer-pattern RAW files using the rawpy library.
+The system defines three plugin categories, each implemented as Abstract Base Classes (migrated from Protocol-based interfaces in v1.5.10):
 
-**Detectors:** Implement meteor detection algorithms. The default `HoughDetector` uses the Probabilistic Hough Transform, but the architecture supports alternative approaches such as machine learning-based detectors.
+**Input Loaders:** Handle various image sources including RAW files, video frames, and pre-processed images. The default `RawImageLoader` processes Bayer-pattern RAW files using the rawpy library. Input loaders return an `InputContext` containing the loaded image data and metadata.
 
-**Output Handlers:** Manage result persistence including file output, database storage, and custom logging. The default `FileOutputHandler` writes candidate images and maintains progress state.
+**Detectors:** Implement meteor detection algorithms. The default `HoughDetector` uses the Probabilistic Hough Transform, but the architecture supports alternative approaches such as machine learning-based detectors. Detectors receive a `DetectionContext` (image pair + parameters) and return a `DetectionResult`.
 
-### 5.3 Registry System (v1.5.11)
+**Output Handlers:** Manage result persistence including file output, database storage, and custom logging. The default `FileOutputHandler` writes candidate images and maintains progress state. Output handlers return an `OutputResult` and may implement lifecycle hooks for real-time notifications.
 
-Plugin registries provide case-insensitive lookup and automatic discovery. Names like "raw", "RAW", and "Raw" all resolve to the same loader, improving usability and reducing configuration errors.
+### 5.3 Pipeline Flow with Hook Insertion Points
 
-### 5.4 Schema Versioning and Multi-Framework Support (v1.6.1)
+The following diagram illustrates the complete detection pipeline with hook insertion points. Hooks (introduced in v1.6.6) allow external code to filter, transform, or observe data at key stages without modifying core plugin logic:
 
-Version 1.6.1 introduces schema versioning to plugin contracts, enabling gradual migration of detector plugins without breaking changes.
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                 Detection Pipeline with Hook Insertion Points                │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────────┐            │
+│  │ 1. Initialize│───▶│ 2. Collect   │───▶│ 3. ROI Selection     │            │
+│  │    Pipeline  │    │    Files     │    │    (if enabled)      │            │
+│  └──────────────┘    └──────────────┘    └──────────────────────┘            │
+│         │                  │                      │                          │
+│         │                  ▼                      ▼                          │
+│         │    ┌──────────────────────┐   ┌──────────────────────┐             │
+│         │    │ HOOK: on_file_found  │   │ 4. Process Batches   │             │
+│         │    │ Filter files before  │   │    (parallel/seq)    │             │
+│         │    │ loading              │   └──────────────────────┘             │
+│         │    └──────────────────────┘            │                           │
+│         │                                        ▼                           │
+│         │                            ┌─────────────────────────────┐         │
+│         │                            │      INPUT LOADER           │         │
+│         │                            │   load(filepath) → context  │         │
+│         │                            └─────────────────────────────┘         │
+│         │                                        │                           │
+│         │                                        ▼                           │
+│         │                            ┌─────────────────────────────┐         │
+│         │                            │ HOOK: on_image_loaded       │         │
+│         │                            │ Transform image/metadata    │         │
+│         │                            └─────────────────────────────┘         │
+│         │                                        │                           │
+│         │                                        ▼                           │
+│         │                            ┌─────────────────────────────┐         │
+│         │                            │       DETECTOR              │         │
+│         │                            │   detect(ctx) → result      │         │
+│         │                            └─────────────────────────────┘         │
+│         │                                        │                           │
+│         │                                        ▼                           │
+│         │                            ┌─────────────────────────────┐         │
+│         │                            │ HOOK: on_detection_complete │         │
+│         │                            │ Adjust score/candidate flag │         │
+│         │                            └─────────────────────────────┘         │
+│         │                                        │                           │
+│         │                                        ▼                           │
+│         │                            ┌─────────────────────────────┐         │
+│         │                            │     OUTPUT HANDLER          │         │
+│         │                            │   save_candidate() → result │         │
+│         │                            └─────────────────────────────┘         │
+│         │                                        │                           │
+│         │                                        ▼                           │
+│         │                            ┌─────────────────────────────┐         │
+│         │                            │ HOOK: on_output_saved       │         │
+│         │                            │ Telemetry/notifications     │         │
+│         │                            └─────────────────────────────┘         │
+│         │                                        │                           │
+│         │                                        ▼                           │
+│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────────┐            │
+│  │ 6. Finalize  │◀───│ 5. Save      │◀───│ Results              │            │
+│  │    & Report  │    │    Results   │    └──────────────────────┘            │
+│  └──────────────┘    └──────────────┘                                        │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
 
-**DetectionContext and DetectionResult:** Both dataclasses now include a `schema_version` field (currently version 1) for forward-compatible evolution. Downstream consumers can check the version before processing.
+### 5.4 Hook System (v1.6.6)
 
-**ImageLike Type Alias:** The system now supports multiple image frameworks through the `ImageLike` type:
+Version 1.6.6 introduces a comprehensive pipeline hook system managed through a centralized `HookRegistry`. Hooks enable cross-cutting functionality—such as filtering, transformation, and telemetry—without modifying core plugin logic.
+
+#### 5.4.1 Pipeline Hooks
+
+The pipeline invokes four hook points during processing:
+
+| Hook | Signature | Invocation Point | Use Case |
+|------|-----------|------------------|----------|
+| `on_file_found` | `(filepath: str) -> bool` | After file collection | Filter/exclude files before loading |
+| `on_image_loaded` | `(context: InputContext) -> InputContext` | After InputContext normalized | Transform image/metadata |
+| `on_detection_complete` | `(result, context) -> DetectionResult` | After detector returns | Adjust score/candidate flag |
+| `on_output_saved` | `(result: OutputResult) -> None` | After output handler returns | Telemetry/metrics collection |
+
+#### 5.4.2 Output Handler Lifecycle Hooks
+
+Output Handlers may additionally implement lifecycle hooks for per-frame and pipeline-level events:
+
+| Hook | Signature | Status | Use Case |
+|------|-----------|--------|----------|
+| `on_detection_result` | `(context, result, filepath) -> None` | Invoked | Per-frame inspection, logging |
+| `on_candidate_detected` | `(filename, saved, score, aspect_ratio) -> None` | Invoked | Real-time notifications |
+| `on_batch_complete` | `(processed, detected, batch_size) -> None` | Reserved | Progress reporting (v2.0) |
+| `on_pipeline_complete` | `(total_processed, total_detected, elapsed) -> None` | Reserved | Final summary (v2.0) |
+
+#### 5.4.3 HookRegistry and Discovery
+
+Hooks are discovered through the standard plugin discovery mechanisms:
+
+- **Entry points:** Register under `detect_meteors.hook` entry point group
+- **Plugin directories:** Place hook classes in `~/.detect_meteors/hook_plugins/`
+- **Runtime registration:** `HookRegistry.register(MyHook)` for tests/single-process runs
+
+**Multiprocessing Note:** Runtime registration is single-process only. For production with `num_workers > 1`, use discovery mechanisms (entry points or plugin directories).
+
+#### 5.4.4 Hook Error Handling
+
+The `hook_error_mode` parameter in `PipelineConfig` controls error handling:
+- `"raise"` (default): Exceptions propagate and halt processing
+- `"warn"`: Log warnings and continue processing (recommended for production)
+
+### 5.5 Data Contracts
+
+Each processing layer communicates through well-defined dataclasses. All contracts include a `schema_version` field (currently version 1) for forward-compatible evolution:
+
+| Dataclass | Purpose | Key Fields | Schema Version |
+|-----------|---------|------------|----------------|
+| `InputContext` | Loader output | `image_data`, `filepath`, `metadata`, `loader_info` | 1 |
+| `DetectionContext` | Detector input | `current_image`, `previous_image`, `roi_mask`, `runtime_params`, `metadata` | 1 |
+| `DetectionResult` | Detector output | `is_candidate`, `score`, `lines`, `aspect_ratio`, `debug_image`, `metrics`, `extras` | 1 |
+| `OutputResult` | Handler output | `saved`, `output_path`, `debug_path`, `handler_info`, `metrics` | 1 |
+| `RuntimeParams` | Parameter bundle | `global_params`, `detector` (per-plugin overrides) | 1 |
+
+**ImageLike Type Alias (v1.6.1):** Supports multiple image frameworks for ML-based detector integration:
 
 ```python
 ImageLike = Union[np.ndarray, torch.Tensor, PIL.Image.Image]
 ```
 
-This prepares the plugin architecture for ML-based detectors using PyTorch or TensorFlow. The `ensure_numpy()` utility provides type-safe conversion to numpy arrays when needed.
-
-**DetectionResult Enhancements:**
-- `metrics` field for standardized detector diagnostics (duration_ms, num_contours, mask_area, hough_votes)
+**DetectionResult Enhancements (v1.6.1):**
+- `metrics` field for standardized detector diagnostics (`duration_ms`, `num_contours`, `mask_area`, `hough_votes`)
+- `extras` field for detector-specific data (bounding boxes, polygons, masks)
 - `to_dict()` method for JSON serialization support
+
+### 5.6 Registry System (v1.5.11)
+
+Plugin registries provide case-insensitive lookup and automatic discovery. Names like "raw", "RAW", and "Raw" all resolve to the same loader, improving usability and reducing configuration errors.
+
+**Registry Operations:**
+- `Registry.register(cls)` — Register a plugin class
+- `Registry.get(name)` — Get plugin class by name (case-insensitive)
+- `Registry.create(name, config)` — Create configured instance
+- `Registry.create_default()` — Create with zero-arg ConfigType defaults
+- `Registry.list_available()` — List registered plugin names
+- `Registry.discover()` — Trigger discovery (automatic on first use)
+
+**Discovery Order (duplicates warn but don't overwrite):**
+1. Built-in plugins (RawImageLoader, HoughDetector, FileOutputHandler)
+2. Entry points (sorted alphabetically)
+3. Plugin directories (sorted alphabetically)
+4. Runtime registrations via `Registry.register()`
+
+### 5.7 Schema Versioning and Normalization (v1.6.1)
+
+Schema versioning enables gradual migration of plugins without breaking changes. The pipeline normalizes data contracts immediately after plugin methods return:
+
+| Dataclass | normalize function | converter registration |
+|-----------|-------------------|------------------------|
+| `InputContext` | `normalize_input_context()` | `register_input_context_converter()` |
+| `DetectionContext` | `normalize_detection_context()` | `register_detection_context_converter()` |
+| `DetectionResult` | `normalize_detection_result()` | `register_detection_result_converter()` |
+| `OutputResult` | `normalize_output_result()` | `register_output_result_converter()` |
+
+**Normalization Flow:**
+1. Plugin returns a dataclass instance with its implemented `schema_version`
+2. Pipeline calls the appropriate `normalize_*()` function
+3. If version matches current, instance passes through unchanged
+4. If version is older, registered converters upgrade the instance
+5. If no converter exists for an older version, pipeline raises an error
+
+### 5.8 Pipeline Configuration (v1.6.5)
+
+Version 1.6.5 enables complete pipeline configuration through YAML/JSON files and CLI arguments, providing flexible deployment options.
+
+#### 5.8.1 Configuration Files
+
+```yaml
+# pipeline.yaml
+target_folder: ./rawfiles
+output_folder: ./candidates
+debug_folder: ./debug_masks
+
+params:
+  diff_threshold: 8
+  min_area: 10
+  min_aspect_ratio: 3.0
+
+# Plugin selection
+input_loader_name: raw
+input_loader_config:
+  binning: 1
+  normalize: true
+
+detector_name: hough
+detector_config:
+  use_probabilistic: true
+
+output_handler_name: file
+output_handler_config:
+  overwrite: false
+
+# Hook configuration (v1.6.6)
+hooks:
+  - name: telemetry_hook
+    config:
+      endpoint: https://metrics.example.com
+```
+
+#### 5.8.2 CLI Plugin Selection
+
+```bash
+# Select plugins by name
+python detect_meteors_cli.py \
+    --config pipeline.yaml \
+    --input-loader raw \
+    --detector hough \
+    --output-handler file
+
+# Override config with CLI arguments
+python detect_meteors_cli.py \
+    --config pipeline.yaml \
+    --detector-config '{"use_probabilistic": true}'
+```
+
+#### 5.8.3 Configuration Precedence
+
+When multiple sources provide configuration (highest to lowest):
+
+1. CLI arguments (`--detector`, `--detector-config`, etc.)
+2. Configuration file (`--config pipeline.yaml`)
+3. Built-in defaults
 
 ---
 
@@ -371,16 +595,18 @@ The following table summarizes major features introduced in each version:
 | 1.5.13  | 2025-12-19 | Internationalization (i18n) with English/Japanese support           |
 | 1.6.0   | 2025-12-21 | Development toolchain modernization (uv/ruff)                       |
 | 1.6.1   | 2025-12-22 | Schema versioning, ImageLike type, DetectionResult metrics          |
+| 1.6.5   | 2025-12-24 | Pipeline configuration files (YAML/JSON), CLI plugin selection      |
+| 1.6.6   | 2025-12-27 | Pipeline hook system, HookRegistry for centralized hook management  |
 
 ---
 
 ## 9. Conclusion
 
-The presented software (v1.6.1) offers a scientifically rigorous approach to automated meteor detection. By integrating EXIF metadata, the NPF rule, sensor type presets, and fisheye lens correction, the system moves beyond arbitrary thresholding, adapting its detection logic to the physical reality of the optical setup. The equisolid angle projection compensation enables accurate detection even with ultra-wide fisheye lenses commonly used for meteor shower observation.
+The presented software (v1.6.6) offers a scientifically rigorous approach to automated meteor detection. By integrating EXIF metadata, the NPF rule, sensor type presets, and fisheye lens correction, the system moves beyond arbitrary thresholding, adapting its detection logic to the physical reality of the optical setup. The equisolid angle projection compensation enables accurate detection even with ultra-wide fisheye lenses commonly used for meteor shower observation.
 
-The modular plugin architecture introduced in v1.5.6 and refined through v1.6.1 provides extensibility for diverse imaging systems, from consumer cameras to professional medium format systems. Schema versioning and multi-framework image support (v1.6.1) prepare the architecture for ML-based detector integration. Internationalization support (v1.5.13) enhances accessibility for a global user base while maintaining system integrity through consistent technical output. The modernized development toolchain (v1.6.0) improves contributor experience with faster dependency management and unified code quality tools.
+The modular plugin architecture introduced in v1.5.6 and refined through v1.6.6 provides extensibility for diverse imaging systems, from consumer cameras to professional medium format systems. Schema versioning and multi-framework image support (v1.6.1) prepare the architecture for ML-based detector integration. The comprehensive hook system (v1.6.6) enables telemetry, filtering, and transformation capabilities without modifying core detection logic. Pipeline configuration files and CLI plugin selection (v1.6.5) provide flexible deployment options. Internationalization support (v1.5.13) enhances accessibility for a global user base while maintaining system integrity through consistent technical output. The modernized development toolchain (v1.6.0) improves contributor experience with faster dependency management and unified code quality tools.
 
-Future development targets the v2.0 stable release, which will include machine learning integration for transient event classification and potential GPU acceleration for real-time processing capabilities.
+Future development targets the v2.0 stable release, which will include batch/pipeline-level hooks (`on_batch_complete`, `on_pipeline_complete`), machine learning integration for transient event classification, and potential GPU acceleration for real-time processing capabilities.
 
 ---
 
@@ -392,11 +618,14 @@ For detailed technical documentation, consult the following resources:
 2. [[Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
 3. [[Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
 4. [[Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
-5. [PLUGIN_AUTHOR_GUIDE](https://github.com/shin3tky/detect_meteors/blob/main/PLUGIN_AUTHOR_GUIDE.md) — Plugin development documentation (v1.5.6+)
-6. [RELEASE_NOTES_1.5](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.5.md) — Comprehensive v1.5.x release notes
+5. [[Technical Processing Overview v1.5 Architecture Additions]] — Plugin architecture design and ABC migration
+6. [[Technical Processing Overview v1.6 Architecture Additions]] — Hook system, schema versioning, and pipeline configuration
+7. [PLUGIN_AUTHOR_GUIDE](https://github.com/shin3tky/detect_meteors/blob/main/PLUGIN_AUTHOR_GUIDE.md) — Plugin development documentation (v1.5.6+)
+8. [RELEASE_NOTES_1.5](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.5.md) — Comprehensive v1.5.x release notes
+9. [RELEASE_NOTES_1.6](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.6.md) — Comprehensive v1.6.x release notes
 
 ---
 
-*Document Version: 2.1*  
-*Last Updated: 2025-12-22*  
-*Software Version: 1.6.1*
+*Document Version: 2.2*  
+*Last Updated: 2025-12-27*  
+*Software Version: 1.6.6*
