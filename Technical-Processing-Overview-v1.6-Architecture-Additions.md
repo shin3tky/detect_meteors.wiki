@@ -4,11 +4,38 @@
 
 ### Abstract
 
-Version 1.6.1 introduces a restructured detector contract to address limitations in the v1.5.x API that hindered detector extensibility and future ML integration. The core changes are `DetectionContext` and `DetectionResult` dataclasses that replace positional parameter passing with structured bundles, `ImageLike` type alias for multi-framework image support, and schema versioning for forward-compatible evolution. This document explains the design rationale, compares previous and new approaches, and describes the tradeoffs considered.
+Version 1.6.x introduces significant architectural enhancements to support detector extensibility, ML integration, and pipeline observability. The key additions include:
+
+- **v1.6.1**: Restructured detector contract with `DetectionContext` and `DetectionResult` dataclasses, `ImageLike` type alias for multi-framework support, and schema versioning for forward-compatible evolution
+- **v1.6.4**: Output Handler lifecycle hooks (`on_detection_result`, `on_candidate_detected`) for real-time notifications and telemetry
+- **v1.6.6**: Pipeline Hook System with `HookRegistry` for centralized hook discovery and execution across the processing pipeline
+
+This document explains the design rationale, compares previous and new approaches, and describes the tradeoffs considered for both the detector contract evolution and the hook architecture.
 
 Development tooling was also modernized in v1.6.0 (pip/black/flake8 → uv/Ruff); see [RELEASE_NOTES_1.6](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.6.md) for details.
 
 For the complete system architecture, see [[Technical Processing Overview|Technical Processing Overview]].
+
+---
+
+## Table of Contents
+
+**Part I: Detector Contract Evolution (v1.6.1)**
+1. [Problem Statement](#1-problem-statement)
+2. [Design Decisions](#2-design-decisions)
+3. [Contract Specifications](#3-contract-specifications)
+4. [Before/After Comparison](#4-beforeafter-comparison)
+5. [ImageLike and Type Conversion](#5-imagelike-and-type-conversion)
+6. [Backward Compatibility](#6-backward-compatibility)
+7. [Implementation Example](#7-implementation-example)
+
+**Part II: Hook System Architecture (v1.6.4 / v1.6.6)**
+8. [Hook System Architecture](#8-hook-system-architecture-v164--v166)
+
+**Appendix**
+9. [Summary](#9-summary)
+10. [References](#references)
+11. [Document Version](#document-version)
 
 ---
 
@@ -545,9 +572,316 @@ class ExampleDetector(BaseDetector):
 
 ---
 
-## 8. Summary
+## 8. Hook System Architecture (v1.6.4 / v1.6.6)
 
-The v1.6.x detector contract addresses fundamental limitations in the v1.5.x API:
+The Hook System provides a mechanism for extending pipeline behavior without modifying core processing logic. This addresses the need for observability, telemetry, and custom integrations in production deployments.
+
+### 8.1 Problem Statement
+
+Before v1.6.4, extending pipeline behavior required:
+
+| Extension Need | v1.5.x Approach | Limitation |
+|----------------|-----------------|------------|
+| Real-time notifications | Subclass Output Handler, override `save_candidate` | Tight coupling, breaks when base changes |
+| Progress tracking | Poll filesystem for output files | Inaccurate, high latency |
+| Telemetry collection | Wrap pipeline in external monitoring | No access to internal metrics |
+| File filtering | Pre-process file list before pipeline | Separate tool, breaks workflow |
+
+### 8.2 Design Goals
+
+1. **Loose coupling**: Hooks don't modify core pipeline logic
+2. **Discoverability**: Automatic detection via entry points and plugin directories
+3. **Multiprocessing-safe**: Hooks work correctly with parallel worker processes
+4. **Fail-safe**: Hook errors don't crash the pipeline (configurable)
+5. **Composable**: Multiple hooks can be chained in order
+
+### 8.3 Hook Architecture Overview
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                 Detection Pipeline (with Hook insertion points)              │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────────┐            │
+│  │ 1. Initialize│───▶│ 2. Collect   │───▶│ 3. ROI Selection     │            │
+│  │    Pipeline  │    │    Files     │    │    (if enabled)      │            │
+│  └──────────────┘    └──────────────┘    └──────────────────────┘            │
+│         │                  │                      │                          │
+│         │                  │                      ▼                          │
+│         │                  │          ┌──────────────────────┐               │
+│         │                  │          │ 4. Process Batches   │               │
+│         │                  │          │    (parallel/seq)    │               │
+│         │                  │          └──────────────────────┘               │
+│         │                  │                      │                          │
+│         │                  │                      ▼                          │
+│  ┌──────────────────────┐  │   ┌─────────────────────────────┐               │
+│  │ Hook: on_file_found  │◀─┘   │ Hook: on_image_loaded       │               │
+│  └──────────────────────┘      └─────────────────────────────┘               │
+│                                        │                                     │
+│                                        ▼                                     │
+│                               ┌────────────────┐                             │
+│                               │ Detector       │                             │
+│                               └────────────────┘                             │
+│                                        │                                     │
+│                                        ▼                                     │
+│                               ┌─────────────────────────────┐                │
+│                               │ Hook: on_detection_complete │                │
+│                               └─────────────────────────────┘                │
+│                                        │                                     │
+│                                        ▼                                     │
+│                               ┌────────────────┐                             │
+│                               │ Output Handler │                             │
+│                               └────────────────┘                             │
+│                                        │                                     │
+│                                        ▼                                     │
+│                               ┌─────────────────────────────┐                │
+│                               │ Hook: on_output_saved       │                │
+│                               └─────────────────────────────┘                │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 8.4 Two Hook Categories
+
+The hook system consists of two distinct categories:
+
+| Category | Introduced | Scope | Error Behavior |
+|----------|------------|-------|----------------|
+| **Pipeline Hooks** | v1.6.6 | Pipeline-level, registered via HookRegistry | Configurable (`hook_error_mode`) |
+| **Output Handler Hooks** | v1.6.4 | Per-handler, defined as methods | Must never raise exceptions |
+
+#### 8.4.1 Pipeline Hooks (v1.6.6)
+
+Pipeline hooks are centrally managed via `HookRegistry` and invoked at specific points during processing.
+
+| Hook | Signature | Return | Description |
+|------|-----------|--------|-------------|
+| `on_file_found` | `(filepath: str) -> bool` | `True` to keep, `False` to drop | Filter files before loading |
+| `on_image_loaded` | `(context: InputContext) -> InputContext` | Updated context | Transform image/metadata after load |
+| `on_detection_complete` | `(result: DetectionResult, context: DetectionContext) -> DetectionResult` | Updated result | Adjust scoring or candidate flags |
+| `on_output_saved` | `(result: OutputResult) -> None` | None | Read-only notification after save |
+
+#### 8.4.2 Output Handler Hooks (v1.6.4)
+
+Output handlers can define lifecycle methods that receive per-frame notifications:
+
+| Hook | Signature | Status | Description |
+|------|-----------|--------|-------------|
+| `on_detection_result` | `(context, result, filepath) -> None` | ✅ Invoked | Per-frame inspection, logging |
+| `on_candidate_detected` | `(filename, saved, score, aspect_ratio) -> None` | ✅ Invoked | Real-time notifications |
+| `on_batch_complete` | `(processed_count, detected_count, batch_size) -> None` | ⏳ Reserved | Progress reporting |
+| `on_pipeline_complete` | `(total_processed, total_detected, elapsed_seconds) -> None` | ⏳ Reserved | Final summary |
+
+**Invocation order (per frame)**:
+1. `on_detection_result()` — immediately after detector returns
+2. `save_candidate()` — only if `result.is_candidate` is `True`
+3. `on_candidate_detected()` — after `save_candidate()` returns
+
+### 8.5 HookRegistry Design
+
+The `HookRegistry` provides centralized hook discovery and management:
+
+```python
+from meteor_core.hooks import HookRegistry
+
+# Discovery (automatic on first use)
+HookRegistry.discover()
+
+# Manual registration (single-process only)
+HookRegistry.register(MyHook)
+
+# List available hooks
+names = HookRegistry.list_available()
+
+# Create configured instance
+hook = HookRegistry.create("my_hook", {"option": "value"})
+```
+
+#### Why a Centralized Registry?
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    HOOK DISCOVERY FLOW                          │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                 │
+│  ┌─────────────────┐   ┌─────────────────┐   ┌───────────────┐  │
+│  │  Entry Points   │   │ Plugin Directory│   │   Runtime     │  │
+│  │ (installed pkg) │   │ (~/.detect_     │   │  Registration │  │
+│  │                 │   │  meteors/hook_  │   │               │  │
+│  │detect_meteors.  │   │  plugins/*.py)  │   │ HookRegistry. │  │
+│  │hook             │   │                 │   │ register()    │  │
+│  └────────┬────────┘   └────────┬────────┘   └───────┬───────┘  │
+│           │                     │                    │          │
+│           └──────────┬──────────┴────────────────────┘          │
+│                      │                                          │
+│                      ▼                                          │
+│           ┌─────────────────────┐                               │
+│           │    HookRegistry     │                               │
+│           │  (unified lookup)   │                               │
+│           └─────────────────────┘                               │
+│                      │                                          │
+│                      ▼                                          │
+│           ┌─────────────────────┐                               │
+│           │    Hook Execution   │                               │
+│           │  (ordered, per-     │                               │
+│           │   frame invocation) │                               │
+│           └─────────────────────┘                               │
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+**Multiprocessing consideration**: Runtime registration via `HookRegistry.register()` is single-process only and does not propagate to worker processes. For production usage with `num_workers > 1`, hooks must be discovered via entry points or the plugin directory.
+
+### 8.6 Hook Configuration
+
+Hooks can be configured via `PipelineConfig.hooks`:
+
+```python
+from meteor_core.schema import PipelineConfig, DetectionParams
+
+config = PipelineConfig(
+    target_folder="./raw",
+    output_folder="./candidates",
+    debug_folder="./debug",
+    params=DetectionParams(),
+    hooks=[
+        {"name": "my_hook", "config": {"mode": "strict"}},
+        "other_hook",  # Uses default config
+    ],
+    hook_error_mode="warn",  # or "raise" (default)
+)
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `hooks` | `List[str \| dict] \| None` | `None` | Hook names or `{name, config}` dicts |
+| `hook_error_mode` | `str` | `"raise"` | `"warn"` logs errors, `"raise"` propagates |
+
+**Configuration precedence**:
+- `None` → Hooks skipped entirely
+- `[]` → Empty list, no hooks invoked
+- `["hook1", "hook2"]` → Invoke hooks in order with default configs
+
+### 8.7 Error Handling Strategy
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    HOOK ERROR HANDLING                          │
+├─────────────────────────────────────────────────────────────────┤
+│                                                                 │
+│  Pipeline Hooks (configurable via hook_error_mode):             │
+│  ┌─────────────────────────────────────────────────────────────┐│
+│  │ hook_error_mode="raise" (default):                          ││
+│  │   Hook exception → Pipeline stops, error propagated         ││
+│  │                                                             ││
+│  │ hook_error_mode="warn" (recommended for production):        ││
+│  │   Hook exception → Log warning, continue processing         ││
+│  └─────────────────────────────────────────────────────────────┘│
+│                                                                 │
+│  Output Handler Hooks (strict policy):                          │
+│  ┌─────────────────────────────────────────────────────────────┐│
+│  │ MUST NEVER raise exceptions — wrap in try/except:           ││
+│  │                                                             ││
+│  │ def on_candidate_detected(self, filename, saved, ...):      ││
+│  │     try:                                                    ││
+│  │         self._send_notification(filename)                   ││
+│  │     except Exception as e:                                  ││
+│  │         logger.warning(f"Notification failed: {e}")         ││
+│  └─────────────────────────────────────────────────────────────┘│
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### 8.8 Hook Implementation Example
+
+```python
+"""Example pipeline hook for file filtering and telemetry."""
+from dataclasses import dataclass
+from typing import Dict, Any
+import logging
+
+from meteor_core.hooks import BaseHook, HookRegistry
+from meteor_core.schema import InputContext, DetectionResult, DetectionContext, OutputResult
+
+logger = logging.getLogger("meteor_core.hooks.example")
+
+
+@dataclass
+class TelemetryHookConfig:
+    """Configuration for telemetry hook."""
+    exclude_patterns: list = None
+    metrics_endpoint: str = ""
+
+
+class TelemetryHook(BaseHook):
+    """Example hook demonstrating all pipeline hook points."""
+
+    plugin_name = "telemetry"
+    name = "Telemetry Hook"
+    version = "1.0.0"
+    ConfigType = TelemetryHookConfig
+
+    def __init__(self, config: TelemetryHookConfig = None):
+        super().__init__(config)
+        self._patterns = config.exclude_patterns or []
+        logger.debug(f"TelemetryHook initialized: patterns={self._patterns}")
+
+    def on_file_found(self, filepath: str) -> bool:
+        """Filter files based on exclude patterns."""
+        for pattern in self._patterns:
+            if pattern in filepath:
+                logger.debug(f"Excluding file: {filepath} (pattern: {pattern})")
+                return False
+        return True
+
+    def on_image_loaded(self, context: InputContext) -> InputContext:
+        """Log image load and optionally enrich metadata."""
+        logger.debug(f"Image loaded: {context.filepath}")
+        # Can modify context.metadata or return new InputContext
+        return context
+
+    def on_detection_complete(
+        self,
+        result: DetectionResult,
+        context: DetectionContext,
+    ) -> DetectionResult:
+        """Log detection metrics and optionally adjust scoring."""
+        logger.debug(
+            f"Detection complete: is_candidate={result.is_candidate}, "
+            f"score={result.score:.2f}"
+        )
+        # Can modify result or return new DetectionResult
+        return result
+
+    def on_output_saved(self, result: OutputResult) -> None:
+        """Send telemetry when output is saved."""
+        if result.saved and self.config.metrics_endpoint:
+            # Send metrics to external endpoint
+            logger.info(f"Output saved: {result.output_path}")
+
+
+# Register the hook
+HookRegistry.register(TelemetryHook)
+```
+
+### 8.9 Design Decisions Summary
+
+| Decision | Rationale |
+|----------|-----------|
+| **Two hook categories** | Output handlers need per-instance hooks (Slack, file, etc.); pipeline hooks are global |
+| **HookRegistry pattern** | Consistent with LoaderRegistry/DetectorRegistry; familiar plugin pattern |
+| **Configurable error mode** | Development prefers "raise" for debugging; production prefers "warn" for resilience |
+| **Discovery-based multiprocessing** | Entry points and plugin directories work across process boundaries; runtime registration is single-process |
+| **Return values for transform hooks** | `on_image_loaded` and `on_detection_complete` can modify data; `on_file_found` returns filter decision; `on_output_saved` is read-only |
+| **Dataclass configs** | Consistent with plugin architecture; IDE support, validation, defaults |
+
+---
+
+## 9. Summary
+
+The v1.6.x architecture additions address fundamental limitations and prepare the system for advanced use cases:
+
+### Detector Contract Evolution (v1.6.1)
 
 | v1.5.x Problem | v1.6.x Solution |
 |----------------|-----------------|
@@ -558,7 +892,20 @@ The v1.6.x detector contract addresses fundamental limitations in the v1.5.x API
 | No standard diagnostics | `result.metrics` for comparable performance data |
 | Breaking changes affect all plugins | `schema_version` enables gradual migration |
 
-These changes prepare the architecture for ML-based detectors while maintaining full backward compatibility. Existing v1.5.x detector code continues to work through the `detect_legacy` adapter.
+### Hook System (v1.6.4 / v1.6.6)
+
+| Need | Solution |
+|------|----------|
+| Real-time notifications | `on_candidate_detected` output handler hook |
+| Per-frame inspection | `on_detection_result` with serialized context |
+| File filtering | `on_file_found` pipeline hook |
+| Image preprocessing | `on_image_loaded` pipeline hook |
+| Score adjustment | `on_detection_complete` pipeline hook |
+| Output telemetry | `on_output_saved` pipeline hook |
+| Centralized management | `HookRegistry` with discovery and configuration |
+| Multiprocessing support | Entry point and plugin directory discovery |
+
+These changes prepare the architecture for ML-based detectors and production deployments while maintaining full backward compatibility. Existing v1.5.x detector code continues to work through the `detect_legacy` adapter.
 
 ---
 
@@ -568,8 +915,16 @@ These changes prepare the architecture for ML-based detectors while maintaining 
 
 - [[Technical Processing Overview|Technical Processing Overview]] — Core algorithms and pipeline architecture
 - [[v1.5 Architecture Additions|Technical Processing Overview v1.5 Architecture Additions]] — Plugin system foundation
-- [Plugin Author Guide](https://github.com/shin3tky/detect_meteors/blob/main/PLUGIN_AUTHOR_GUIDE.md) — Detector development tutorial
+- [Plugin Author Guide]((https://github.com/shin3tky/detect_meteors/blob/main/PLUGIN_AUTHOR_GUIDE.md)) — Plugin and hook development tutorial
 - [Release Notes 1.6](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.6.md) — Detailed changelog and migration instructions
+
+### Hook System References (from PLUGIN_AUTHOR_GUIDE)
+
+- Section 1.5: Hook Discovery (Pipeline)
+- Section 1.6: File Discovery Hook (`on_file_found`)
+- Section 1.7: Image Load Hook (`on_image_loaded`)
+- Section 1.8: Detection Result Hook (`on_detection_complete`)
+- Section 1.9: Output Saved Hook (`on_output_saved`)
 
 ### External References
 
@@ -582,7 +937,14 @@ These changes prepare the architecture for ML-based detectors while maintaining 
 
 | Field | Value |
 |-------|-------|
-| Document Version | 1.0 |
-| Last Updated | 2025-12-22 |
-| Software Version | 1.6.1 |
+| Document Version | 1.1 |
+| Last Updated | 2025-12-27 |
+| Software Version | 1.6.6 |
 | Predecessor | [[Technical Processing Overview v1.5 Architecture Additions]] |
+
+### Revision History
+
+| Version | Date | Changes |
+|---------|------|---------|
+| 1.0 | 2025-12-22 | Initial release (Detector contract evolution, v1.6.1) |
+| 1.1 | 2025-12-27 | Added Hook System architecture (v1.6.4/v1.6.6) |
