@@ -915,7 +915,7 @@ These changes prepare the architecture for ML-based detectors and production dep
 
 - [[Technical Processing Overview|Technical Processing Overview]] — Core algorithms and pipeline architecture
 - [[v1.5 Architecture Additions|Technical Processing Overview v1.5 Architecture Additions]] — Plugin system foundation
-- [Plugin Author Guide]((https://github.com/shin3tky/detect_meteors/blob/main/PLUGIN_AUTHOR_GUIDE.md)) — Plugin and hook development tutorial
+- [Plugin Author Guide](https://github.com/shin3tky/detect_meteors/blob/main/PLUGIN_AUTHOR_GUIDE.md) — Plugin and hook development tutorial
 - [Release Notes 1.6](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.6.md) — Detailed changelog and migration instructions
 
 ### Hook System References (from PLUGIN_AUTHOR_GUIDE)
