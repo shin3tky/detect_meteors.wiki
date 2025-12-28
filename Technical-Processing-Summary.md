@@ -2,39 +2,156 @@
 
 ## Abstract
 
-This paper presents a robust computer vision pipeline designed for the automated detection of meteors in sequential RAW astronomical images. The system addresses the challenge of distinguishing transient linear phenomena from static stellar backgrounds and sensor noise. The core methodology utilizes temporal differencing, morphological operations, and the Probabilistic Hough Transform to isolate candidate streaks. A key contribution of this work is the implementation of a hybrid parameter optimization framework: it combines statistical analysis of image noise distributions (v1.3.1) with a physics-based model using the NPF Rule and EXIF metadata (v1.4.1). The v1.5.x series extends this foundation with sensor type presets for simplified configuration (v1.5.0), medium format support (v1.5.1), sensor override validation (v1.5.2), fisheye lens correction using equisolid angle projection (v1.5.3), and a modular plugin architecture for extensibility (v1.5.6–1.5.13). The v1.6.x series modernizes the development toolchain (v1.6.0), introduces schema versioning for plugin contracts along with multi-framework image support (v1.6.1), adds pipeline configuration files and CLI plugin selection (v1.6.5), and implements a comprehensive pipeline hook system with centralized HookRegistry (v1.6.6). This approach allows the system to dynamically adapt detection thresholds based on focal length, pixel pitch, exposure time, and lens characteristics, significantly improving precision across varying optical setups.
+This paper presents a computer vision pipeline for automated meteor detection in sequential RAW astronomical images. The fundamental challenge lies in distinguishing transient linear phenomena—meteor trails—from static stellar backgrounds and sensor noise. Our methodology combines temporal differencing to isolate transient objects, morphological operations to suppress noise, and the Probabilistic Hough Transform to identify linear structures. A key contribution is the physics-based parameter optimization framework: by integrating EXIF metadata with the NPF Rule, the system dynamically adapts detection thresholds to focal length, pixel pitch, exposure time, and lens characteristics. This approach significantly improves precision across diverse optical configurations, from consumer cameras to professional medium format systems with fisheye lenses. To accommodate evolving requirements and diverse workflows, the system implements a modular plugin architecture with a pipeline hook system, enabling extension of input processing, detection algorithms, and output handling without modification of core logic.
 
 ---
 
 ## 1. Introduction
 
-The detection of meteors in astronomical survey data is traditionally hindered by the high volume of image data and the presence of noise sources such as satellites, aircraft, and cosmic rays. This software implements a sophisticated processing pipeline to identify meteor candidates from RAW sensor data.
+### 1.1 Background and Motivation
 
-The system evolves beyond simple thresholding by incorporating "Auto-Parameter Estimation" and "Scientific Optimization." By leveraging the NPF Rule and analyzing star trail physics, the algorithm distinguishes between Earth-rotation-induced star movement and actual meteor trajectories, ensuring high detection sensitivity while minimizing false positives. The v1.5.x series introduced a plugin architecture that enables customization of input loaders, detection algorithms, and output handlers, facilitating integration with diverse imaging systems and workflows. The v1.6.x series further enhances this architecture with schema versioning, multi-framework image type support, pipeline configuration files, and a comprehensive hook system for pipeline extensibility, preparing the foundation for ML-based detector plugins and advanced telemetry.
+Meteor shower observation generates substantial image data—thousands of RAW files from a single night's session. Manual review of this volume is impractical, yet automated detection must reliably distinguish genuine meteor trails from numerous artifacts: satellites, aircraft, cosmic ray hits, and sensor noise.
+
+Traditional approaches rely on fixed thresholds, requiring manual tuning for each optical setup. This software addresses that limitation through physics-based parameter optimization, automatically adapting detection sensitivity based on the actual optical and sensor characteristics extracted from image metadata.
+
+### 1.2 Challenges
+
+The detection problem presents several technical challenges:
+
+1. **Transient Isolation**: Meteor trails appear in single frames, requiring differentiation from persistent stellar objects that remain consistent across exposures.
+
+2. **Noise Discrimination**: Thermal noise, cosmic rays, and hot pixels create point-like artifacts that must be distinguished from legitimate linear structures.
+
+3. **Star Trail Differentiation**: Earth's rotation causes star movement during long exposures. Detection thresholds must account for expected star trail lengths to avoid false positives.
+
+4. **Optical Diversity**: Different camera systems—varying sensor sizes, pixel pitches, focal lengths, and lens types—require different detection parameters. Fisheye lenses introduce additional complexity with non-uniform effective focal length across the image plane.
+
+5. **Workflow Integration**: Users employ diverse imaging pipelines and require customization of input formats, detection algorithms, and output handling.
+
+### 1.3 Document Structure
+
+This document is organized into three parts:
+
+**Part I: Meteor Detection System** — Presents the theoretical foundations (temporal differencing, morphological filtering, Hough Transform, NPF Rule) and their implementation in the processing pipeline.
+
+**Part II: Extensibility Framework** — Describes the plugin architecture and hook system that enable customization without modifying core detection logic.
+
+**Part III: Implementation and Evolution** — Covers practical implementation details, development toolchain, and version history.
 
 ---
 
-## 2. System Architecture
+# Part I: Meteor Detection System
 
-The processing pipeline is designed for high-throughput batch processing using parallel computation. The following diagram illustrates the complete data flow from RAW input through candidate classification.
+## 2. Theoretical Foundation
 
-### 2.1 Pipeline Overview
+This section establishes the mathematical basis for meteor detection, progressing from image differencing through feature extraction to physics-based parameter optimization.
+
+### 2.1 Temporal Differencing
+
+The core detection mechanism exploits the transient nature of meteor trails. For consecutive images $I_t$ and $I_{t-1}$, the difference map $D$ is calculated as:
+
+$$D(x,y) = |I_t(x,y) - I_{t-1}(x,y)|$$
+
+This operation nullifies static objects (stars at consistent positions) while preserving transient phenomena. Objects appearing in only one frame produce high-intensity regions in the difference map.
+
+### 2.2 Preprocessing: Binning and SNR Enhancement
+
+To maximize signal-to-noise ratio (SNR) and reduce computational load, RAW images undergo 2×2 binning directly from the Bayer filter array:
+
+$$P_{binned}(i,j) = \frac{1}{4} \sum_{k=0}^{1}\sum_{l=0}^{1} P_{raw}(2i+k, 2j+l)$$
+
+This operation reduces Gaussian noise by a factor of 2 (SNR improvement of $\sqrt{4} = 2$) and decreases memory usage by 75%.
+
+### 2.3 Morphological Filtering
+
+Binary masks generated from thresholded difference images contain isolated noise pixels. Morphological opening (erosion followed by dilation) with a 3×3 kernel removes these artifacts:
+
+$$M_{filtered} = \text{Dilate}(\text{Erode}(M_{binary}, K_{3×3}), K_{3×3})$$
+
+This preserves connected structures (meteor trails) while eliminating isolated thermal noise pixels.
+
+### 2.4 Probabilistic Hough Transform
+
+The Probabilistic Hough Transform detects linear structures in the filtered binary mask. Unlike the standard Hough Transform, the probabilistic variant operates on a random subset of edge points, providing computational efficiency while maintaining detection accuracy.
+
+The transform identifies line segments characterized by:
+- **Line Score (S)**: Total length of detected linear segments in pixels
+- **Aspect Ratio (R)**: Ratio of major to minor axis of the minimum bounding rectangle
+
+### 2.5 NPF Rule and Physics-Based Optimization
+
+The NPF Rule provides a physics-based model for calculating the maximum exposure time before star trailing becomes visible:
+
+$$t_{npf} = \frac{35N + 30p}{f}$$
+
+where:
+- $N$ = aperture f-number
+- $p$ = pixel pitch in micrometers
+- $f$ = focal length in millimeters
+
+The system extracts these values from EXIF metadata to calculate an "overshoot factor"—the ratio of actual exposure time to $t_{npf}$. This factor drives dynamic threshold adjustment.
+
+**Parameter Extraction and Presets**: The parameters $p$ (pixel pitch) and $f$ (focal length) are extracted from EXIF metadata, while $N$ (aperture) is directly recorded. However, pixel pitch must be calculated from sensor dimensions and resolution—information that may be incomplete in older cameras, manual lenses, or third-party RAW converters. **Sensor Type Presets** address this limitation by providing baseline values for sensor width and pixel pitch across diverse sensor formats (e.g., MF44X33, MFT, APS-C). These presets ensure reliable NPF calculations even when EXIF data is insufficient:
+
+| Sensor Type | Sensor Width | Crop Factor | Pixel Pitch |
+|-------------|--------------|-------------|-------------|
+| 1INCH       | 13.2 mm      | 2.7×        | 2.4 μm      |
+| MFT         | 17.3 mm      | 2.0×        | 3.3 μm      |
+| APS-C       | 23.5 mm      | 1.5×        | 3.9 μm      |
+| APS-C_CANON | 22.3 mm      | 1.6×        | 4.1 μm      |
+| APS-H       | 28.7 mm      | 1.3×        | 5.2 μm      |
+| FF          | 36.0 mm      | 1.0×        | 4.3 μm      |
+| MF44X33     | 43.8 mm      | 0.79×       | 3.76 μm     |
+| MF54X40     | 53.4 mm      | 0.64×       | 4.6 μm      |
+
+**Fisheye Lens Correction**: For fisheye lenses using equisolid angle projection, effective focal length varies across the image plane:
+
+$$r = 2f \cdot \sin\left(\frac{\theta}{2}\right)$$
+
+$$f_{eff}(r) = f_{nominal} \times \cos\left(\frac{\theta}{2}\right)$$
+
+At the image edge ($\theta = 90°$), effective focal length reduces to approximately $0.707 \times f_{nominal}$. The NPF calculation uses this edge value for conservative threshold recommendations.
+
+### 2.6 Dynamic Threshold Determination
+
+Detection thresholds adapt to optical and sensor characteristics through three mechanisms:
+
+**Difference Threshold (τ)**: Estimated from sky background statistics. The system calculates the 98th percentile of frame differences ($P_{98}$) to account for the leptokurtic distribution of night sky noise:
+
+$$τ = \min(P_{98}, \mu + 1.5\sigma)$$
+
+This is further refined by ISO sensitivity, with threshold increasing logarithmically as ISO doubles from a baseline of 800.
+
+**Minimum Area Estimation**: The system analyzes star size distribution, calculating the 75th percentile of star areas and applying a multiplier (default 2.0) to account for motion blur.
+
+**Line Score Optimization**: Expected star trail length $L_{star}$ is modeled based on the sidereal rotation rate (0.00417°/s). Since meteors exhibit angular velocities approximately 3× faster than stars, the minimum line score threshold is set to:
+
+$$S_{min} = 0.6 \times (3 \times L_{star})$$
+
+---
+
+## 3. System Architecture
+
+This section describes how the theoretical foundations are implemented in a parallel processing pipeline.
+
+### 3.1 Pipeline Overview
+
+The following diagram illustrates the complete data flow. **Key differentiators**: (1) the Parameter Optimization Engine dynamically derives detection thresholds from NPF Rule calculations, and (2) the Detection Loop executes in parallel across CPU cores for high-throughput batch processing.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────┐
-│                        DETECT METEORS CLI v1.6.6                                │
 │                     Automated Meteor Detection Pipeline                         │
 └─────────────────────────────────────────────────────────────────────────────────┘
 
     ┌─────────────┐
-    │  RAW Files  │  Input Directory (e.g., rawfiles/)
+    │  RAW Files  │  Input Directory
     │  (Bayer)    │
     └──────┬──────┘
            │
            ▼
 ┌──────────────────────────────────────────────────────────────────────────────────┐
 │  ┌────────────────────────────────────────────────────────────────────────────┐  │
-│  │                    INPUT LOADER [Plugin: RawImageLoader]                   │  │
+│  │                         INPUT LOADER                                       │  │
 │  │  ┌─────────────┐   ┌─────────────────┐   ┌──────────────────────────────┐  │  │
 │  │  │ Load RAW    │──▶│  2×2 Binning    │──▶│  Monochrome Conversion       │  │  │
 │  │  │ (rawpy)     │   │  SNR: ×2        │   │  Memory: -75%                │  │  │
@@ -54,23 +171,21 @@ The processing pipeline is designed for high-throughput batch processing using p
 │  ┌────────────────────────────────────────────────────────────────────────────┐  │
 │  │                    PARAMETER OPTIMIZATION ENGINE                           │  │
 │  │                                                                            │  │
-│  │   ┌──────────────────────────────────────────────────────────────────┐     │  │
-│  │   │                    NPF Rule Calculation                          │     │  │
-│  │   │                                                                  │     │  │
-│  │   │             t_npf = (35N + 30p) / f_eff                          │     │  │
-│  │   │                                                                  │     │  │
-│  │   │   where: N = aperture, p = pixel pitch, f_eff = focal length     │     │  │
-│  │   │          For fisheye: f_eff = f × cos(θ/2) at image edge         │     │  │
-│  │   └──────────────────────────────────────────────────────────────────┘     │  │
-│  │                                                                            │  │
+│  │   ┌══════════════════════════════════════════════════════════════════┐     │  │
+│  │   ║              ★ NPF Rule Calculation (Core Innovation) ★          ║     │  │
+│  │   ║                                                                  ║     │  │
+│  │   ║             t_npf = (35N + 30p) / f_eff                          ║     │  │
+│  │   ║   For fisheye: f_eff = f × cos(θ/2) at image edge                ║     │  │
+│  │   └══════════════════════════════════════════════════════════════════┘     │  │
+│  │                                    │                                       │  │
+│  │                    ┌───────────────┼───────────────┐                       │  │
+│  │                    ▼               ▼               ▼                       │  │
 │  │   ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────────┐     │  │
 │  │   │  diff_threshold  │  │    min_area      │  │   min_line_score     │     │  │
 │  │   │  (noise floor)   │  │  (star size)     │  │  (trail length)      │     │  │
 │  │   └──────────────────┘  └──────────────────┘  └──────────────────────┘     │  │
 │  └────────────────────────────────────────────────────────────────────────────┘  │
 │                                                                                  │
-│                                    │                                             │
-│                                    ▼                                             │
 │  ┌────────────────────────────────────────────────────────────────────────────┐  │
 │  │                           ROI SELECTION                                    │  │
 │  │                  (Exclude terrestrial foreground)                          │  │
@@ -85,26 +200,21 @@ The processing pipeline is designed for high-throughput batch processing using p
 │  │                                                                            │  │
 │  │   ┌──────────────────────────────────────────────────────────────────┐     │  │
 │  │   │ TEMPORAL DIFFERENCING                                            │     │  │
-│  │   │                                                                  │     │  │
 │  │   │   D(x,y) = |I_t(x,y) - I_{t-1}(x,y)|                             │     │  │
-│  │   │                                                                  │     │  │
 │  │   │   → Nullifies static stars, isolates transient objects           │     │  │
 │  │   └──────────────────────────────────────────────────────────────────┘     │  │
 │  │                              │                                             │  │
 │  │                              ▼                                             │  │
 │  │   ┌──────────────────────────────────────────────────────────────────┐     │  │
 │  │   │ THRESHOLDING & MORPHOLOGICAL OPERATIONS                          │     │  │
-│  │   │                                                                  │     │  │
 │  │   │   Binary mask: D(x,y) > τ                                        │     │  │
 │  │   │   Opening: Erosion(3×3) → Dilation(3×3)                          │     │  │
-│  │   │                                                                  │     │  │
 │  │   │   → Removes isolated thermal noise pixels                        │     │  │
 │  │   └──────────────────────────────────────────────────────────────────┘     │  │
 │  │                              │                                             │  │
 │  │                              ▼                                             │  │
 │  │   ┌──────────────────────────────────────────────────────────────────┐     │  │
-│  │   │ DETECTOR [Plugin: HoughDetector]                                 │     │  │
-│  │   │                                                                  │     │  │
+│  │   │ DETECTOR                                                         │     │  │
 │  │   │   Probabilistic Hough Transform                                  │     │  │
 │  │   │   → Detects linear structures (meteor trails)                    │     │  │
 │  │   │   → Calculates line_score (total detected length)                │     │  │
@@ -113,9 +223,7 @@ The processing pipeline is designed for high-throughput batch processing using p
 │  │                              ▼                                             │  │
 │  │   ┌──────────────────────────────────────────────────────────────────┐     │  │
 │  │   │ CANDIDATE CLASSIFICATION                                         │     │  │
-│  │   │                                                                  │     │  │
 │  │   │   Accept if: (line_score > S_min) AND (aspect_ratio > R_min)     │     │  │
-│  │   │                                                                  │     │  │
 │  │   │   → Rejects: bright stars (R≈1), noise clusters (low S)          │     │  │
 │  │   └──────────────────────────────────────────────────────────────────┘     │  │
 │  └────────────────────────────────────────────────────────────────────────────┘  │
@@ -123,7 +231,7 @@ The processing pipeline is designed for high-throughput batch processing using p
                                      │
                                      ▼
 ┌──────────────────────────────────────────────────────────────────────────────────┐
-│                    OUTPUT HANDLER [Plugin: FileOutputHandler]                    │
+│                              OUTPUT HANDLER                                      │
 │  ┌───────────────────┐  ┌───────────────────┐  ┌───────────────────────────────┐ │
 │  │  Candidate Images │  │   Debug Masks     │  │   Progress JSON               │ │
 │  │  (candidates/)    │  │   (debug/)        │  │   (Resumable Processing)      │ │
@@ -131,167 +239,272 @@ The processing pipeline is designed for high-throughput batch processing using p
 └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 2.2 Preprocessing and Binning
+**Figure 1**: Complete meteor detection pipeline. The Parameter Optimization Engine (highlighted) represents the core innovation—NPF Rule calculations drive all three detection thresholds, enabling automatic adaptation to any optical configuration without manual tuning.
 
-To maximize signal-to-noise ratio (SNR) and reduce memory footprint, RAW images are processed directly from the Bayer filter array. A 2×2 binning algorithm averages adjacent Green, Red, and Blue pixels into a single monochrome value:
+The following diagram provides a detailed view of the NPF Rule-based optimization process—the core differentiator that establishes scientific rigor in parameter selection:
 
-$$P_{binned}(i,j) = \frac{1}{4} \sum_{k=0}^{1}\sum_{l=0}^{1} P_{raw}(2i+k, 2j+l)$$
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                 NPF RULE-BASED OPTIMIZATION PIPELINE                        │
+└─────────────────────────────────────────────────────────────────────────────┘
 
-This operation reduces Gaussian noise by a factor of 2 and decreases memory usage by 75%.
+   RAW Files                    EXIF Extraction              NPF Calculation
+  ┌──────────┐                 ┌──────────────────┐         ┌────────────────┐
+  │ IMG_0001 │                 │ focal_length: 24 │         │                │
+  │ IMG_0002 │  ──────────▶    │ aperture: f/2.8  │  ────▶  │  t = (35N+30p) │
+  │ IMG_0003 │   Strategy 1:   │ iso: 1600        │         │      ───────── │
+  │   ...    │   Thumbnail     │ exposure: 5.0s   │         │         f      │
+  └──────────┘   Strategy 2:   │ pixel_pitch: 3.3 │         │                │
+                 PIL/EXIF      └──────────────────┘         └───────┬────────┘
+                 Strategy 3:                                        │
+                 rawpy dims                                         │
+                                                                    ▼
+                                                       ┌────────────────────┐
+                                                       │ NPF Compliance     │
+                                                       │ ├─ OK (≤1.0×)      │
+                                                       │ ├─ WARNING (≤1.5×) │
+                                                       │ └─ CRITICAL (>1.5×)│
+                                                       └─────────┬──────────┘
+                                                                 │
+         ┌───────────────────────────────────────────────────────┼───────────┐
+         │                                                       │           │
+         ▼                                                       ▼           ▼
+┌─────────────────┐                                  ┌─────────────────────────┐
+│ Star Trail      │                                  │ Meteor Trail            │
+│ Estimation      │                                  │ Estimation              │
+├─────────────────┤                                  ├─────────────────────────┤
+│ Earth rotation: │                                  │ meteor_trail =          │
+│ 15°/hour        │                                  │   star_trail × 3.0      │
+│                 │                                  │                         │
+│ trail = f(focal,│                                  │ (meteors ~3× faster     │
+│   exposure,     │                                  │  than Earth rotation)   │
+│   image_width)  │                                  │                         │
+└────────┬────────┘                                  └────────────┬────────────┘
+         │                                                        │
+         └────────────────────────┬───────────────────────────────┘
+                                  │
+                                  ▼
+                    ┌──────────────────────────────┐
+                    │    PARAMETER OPTIMIZATION    │
+                    ├──────────────────────────────┤
+                    │ diff_threshold:              │
+                    │   Base + ISO adj + NPF adj   │
+                    │                              │
+                    │ min_area:                    │
+                    │   star_trail × 0.5 + focal   │
+                    │                              │
+                    │ min_line_score:              │
+                    │   meteor_trail × 0.6 + focal │
+                    └──────────────────────────────┘
+```
 
-### 2.3 Temporal Differencing and ROI
+**Figure 2**: NPF Rule-based parameter optimization. EXIF metadata flows through NPF calculation to produce compliance assessment, which then drives star/meteor trail estimation. These physics-based estimates directly determine the three core detection thresholds (`diff_threshold`, `min_area`, `min_line_score`), eliminating arbitrary manual tuning.
 
-The core detection mechanism relies on frame-to-frame subtraction. For consecutive images $I_t$ and $I_{t-1}$, the difference map $D$ is calculated as:
+### 3.2 Preprocessing Stage
 
-$$D(x,y) = |I_t(x,y) - I_{t-1}(x,y)|$$
+The preprocessing stage transforms RAW sensor data into analysis-ready monochrome images:
 
-This effectively nullifies static stars, leaving only transient objects. A Region of Interest (ROI) mask is applied via bitwise operations to exclude terrestrial foregrounds such as trees, buildings, and horizon features.
+1. **RAW Loading**: Bayer-pattern data is read using the rawpy library
+2. **2×2 Binning**: Adjacent pixels are averaged, improving SNR by factor of 2
+3. **Monochrome Conversion**: Color channels are combined into single-channel data
+4. **ROI Application**: Terrestrial foreground regions are masked via bitwise operations
 
-### 2.4 Feature Extraction
+### 3.3 Detection Loop
 
-Binary masks are generated from difference images and subjected to morphological opening (erosion followed by dilation) using a 3×3 kernel to remove isolated thermal noise. The Probabilistic Hough Transform is then employed to detect linear structures characteristic of meteor trails.
+The detection loop processes consecutive frame pairs in parallel using `ProcessPoolExecutor`:
 
----
+1. **Temporal Differencing**: Compute absolute difference between frames
+2. **Thresholding**: Generate binary mask using dynamically calculated threshold
+3. **Morphological Opening**: Remove isolated noise pixels
+4. **Hough Transform**: Detect linear structures
+5. **Feature Extraction**: Calculate line score and aspect ratio
+6. **Classification**: Apply dual-criterion acceptance logic
 
-## 3. Physics-Based Parameter Optimization
+### 3.4 Candidate Classification
 
-A significant innovation in software version 1.4.1 is the transition from empirical constants to scientifically grounded parameter selection. The v1.5.x series further extends this foundation with sensor presets, fisheye lens correction, and plugin-based extensibility.
+Final classification uses geometric properties from contour analysis:
 
-### 3.1 The NPF Rule Integration
-
-To validate shooting conditions, the system implements the NPF Rule. The recommended maximum exposure time $t_{npf}$ is calculated as:
-
-$$t_{npf} = \frac{35N + 30p}{f}$$
-
-where $N$ is the aperture f-number, $p$ is the pixel pitch in micrometers, and $f$ is the focal length in millimeters. The system extracts these values from EXIF metadata to assess if star trailing will interfere with detection, calculating an "overshoot factor" to adjust sensitivity thresholds dynamically.
-
-### 3.2 Sensor Type Presets (v1.5.0+)
-
-To simplify configuration, the system provides unified sensor presets that automatically set focal factor, sensor width, and pixel pitch based on the camera's sensor format:
-
-| Sensor Type | Sensor Width | Crop Factor | Pixel Pitch |
-|-------------|--------------|-------------|-------------|
-| 1INCH       | 13.2 mm      | 2.7×        | 2.4 μm      |
-| MFT         | 17.3 mm      | 2.0×        | 3.3 μm      |
-| APS-C       | 23.5 mm      | 1.5×        | 3.9 μm      |
-| APS-C_CANON | 22.3 mm      | 1.6×        | 4.1 μm      |
-| APS-H       | 28.7 mm      | 1.3×        | 5.2 μm      |
-| FF          | 36.0 mm      | 1.0×        | 4.3 μm      |
-| MF44X33     | 43.8 mm      | 0.79×       | 3.76 μm     |
-| MF54X40     | 53.4 mm      | 0.64×       | 4.6 μm      |
-
-Medium format support (MF44X33, MF54X40) was added in v1.5.1 to accommodate professional camera systems from Fujifilm GFX, Pentax 645, and Hasselblad lines. Individual CLI parameters can override preset values when needed, with automatic validation warnings for significant deviations (v1.5.2).
-
-### 3.3 Fisheye Lens Correction (v1.5.3)
-
-For fisheye lenses using equisolid angle projection, the effective focal length varies across the image plane. The projection formula relates image radius to field angle:
-
-$$r = 2f \cdot \sin\left(\frac{\theta}{2}\right)$$
-
-Consequently, the effective focal length at any point is:
-
-$$f_{eff}(r) = f_{nominal} \times \cos\left(\frac{\theta}{2}\right)$$
-
-where $\theta = 2 \times \arcsin\left(\frac{r}{2f}\right)$ for image radius $r$. At the image edge ($\theta = 90°$), the effective focal length reduces to approximately $0.707 \times f_{nominal}$. The NPF calculation uses this edge value for conservative recommendations, and star trail estimation accounts for the ~1.414× longer trails at image corners compared to the center.
-
-### 3.4 Dynamic Thresholding
-
-Detection thresholds are optimized using three distinct strategies that adapt to the specific optical and sensor characteristics:
-
-**Difference Threshold (τ):** Rather than employing a fixed value, τ is estimated by analyzing the pixel intensity distribution of the sky background. The system calculates the 98th percentile of frame differences ($P_{98}$) to account for the peaked (leptokurtic) nature of night sky noise, setting $τ = \min(P_{98}, \mu + 1.5\sigma)$. In v1.4.1, this is further refined by ISO sensitivity and NPF compliance, increasing the threshold logarithmically as ISO doubles from a baseline of 800.
-
-**Minimum Area Estimation:** To distinguish meteors from noise, the system analyzes the size distribution of stars in the image. It calculates the 75th percentile of star areas and applies a multiplier (default 2.0) to account for motion blur, ensuring the minimum area threshold adapts to the specific focus and resolution of the optical system.
-
-**Line Score Optimization:** Using the focal length $f$, the system differentiates between star trails (caused by Earth's rotation) and meteor trails. The expected star trail length $L_{star}$ is modeled based on the sidereal rotation rate (0.00417°/s). Since meteors typically exhibit angular velocities approximately 3× faster than stars, the minimum line score threshold is dynamically set to $0.6 \times (3 \times L_{star})$.
-
----
-
-## 4. Candidate Classification
-
-Final classification relies on geometric properties derived from contour analysis to distinguish genuine meteor trails from artifacts and noise.
-
-### 4.1 Scoring Metrics
-
-Candidates are validated using a dual-criterion logic:
-
-**Line Score (S):** The summation of lengths of all linear segments detected by the Hough transform, measured in pixels. Higher values indicate longer, more coherent linear structures.
-
-**Aspect Ratio (R):** Derived from the minimum area bounding rectangle of the contour. Meteor trails exhibit elongated shapes with R >> 1, while stellar profiles and noise clusters tend toward circular shapes with R ≈ 1.
-
-### 4.2 Decision Logic
-
-A candidate is accepted only if both criteria are satisfied:
-
+**Acceptance Criteria**:
 $$(S > S_{min}) \land (R > R_{min})$$
 
-where $R_{min}$ is typically 3.0. This dual-criterion approach effectively rejects bright stars (which may have high $S$ but $R \approx 1$) and random noise clusters (which lack the linear structure necessary for high $S$).
+where $R_{min}$ is typically 3.0. This dual-criterion approach effectively rejects:
+- Bright stars: High $S$ but $R \approx 1$ (circular profile)
+- Noise clusters: Low $S$ (lack linear structure)
 
 ---
 
-## 5. Plugin and Hook Architecture (v1.5.6–v1.6.6)
+# Part II: Extensibility Framework
 
-Version 1.5.6 introduces a modular plugin architecture designed to accommodate diverse imaging systems and workflows. The v1.6.x series extends this with pipeline hook integration (v1.6.6), configuration file support (v1.6.5), and schema versioning (v1.6.1), targeting the v2.0 stable release.
+## 4. Extension Requirements
 
-### 5.1 Architecture Overview
+### 4.1 Diverse Needs at Each Pipeline Phase
 
-The plugin system is designed with **loose coupling** between three distinct processing layers (Input, Detection, Output), each communicating through well-defined data contracts. Version 1.6.6 adds a **pipeline hook system** that enables cross-cutting concerns such as telemetry, filtering, and transformation without modifying core plugin logic.
+Real-world deployment reveals diverse requirements that cannot be satisfied by a monolithic architecture:
+
+**Input Processing**:
+- RAW formats vary across camera manufacturers
+- Video frame extraction for continuous recording systems
+- Pre-processed TIFF/FITS files from observatory pipelines
+- Network streams from remote cameras
+
+**Detection Algorithms**:
+- Classical computer vision (Hough Transform) for CPU-only environments
+- Machine learning models for improved accuracy
+- Specialized algorithms for specific meteor types (fireballs, persistent trains)
+- Multi-stage detection with candidate filtering
+
+**Output Handling**:
+- File-based output for local processing
+- Database storage for survey operations
+- Real-time notifications for alert systems
+- Custom metadata formats for downstream analysis
+
+### 4.2 Design Principles
+
+The extensibility framework follows these principles:
+
+**Loose Coupling**: Processing layers communicate only through well-defined data contracts. Input loaders know nothing about detectors; detectors know nothing about output handlers.
+
+**Data Contracts**: Each layer boundary is defined by a dataclass with versioned schema, enabling independent evolution of plugins.
+
+**Discovery Mechanisms**: Plugins are discovered automatically through entry points, plugin directories, or runtime registration.
+
+**Non-Invasive Extension**: Hooks enable cross-cutting concerns (telemetry, filtering, transformation) without modifying core logic.
+
+---
+
+## 5. Plugin Architecture
+
+### 5.1 Plugin Categories
+
+Three plugin categories cover the complete processing pipeline, each implemented as Abstract Base Classes:
+
+**Input Loaders**: Transform various image sources into standardized `InputContext`. The default `RawImageLoader` handles Bayer-pattern RAW files; custom loaders can support video frames, FITS files, or network streams.
+
+**Detectors**: Implement meteor detection algorithms, receiving `DetectionContext` (image pair + parameters) and returning `DetectionResult`. The default `HoughDetector` uses Probabilistic Hough Transform; ML-based detectors can integrate via the same interface.
+
+**Output Handlers**: Manage result persistence, receiving detection results and returning `OutputResult`. The default `FileOutputHandler` writes candidate images and maintains progress state; alternatives might store to databases or trigger notifications.
+
+The following diagram illustrates how Abstract Base Classes, Registries, and Discovery Mechanisms form the plugin infrastructure:
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                      Plugin + Hook Architecture (v1.6.6)                        │
-├─────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                 │
-│   ┌───────────────────┐   ┌───────────────────┐   ┌───────────────────┐         │
-│   │   Input Layer     │   │  Detection Layer  │   │   Output Layer    │         │
-│   │  (Input Loaders)  │──▶│    (Detectors)    │──▶│ (Output Handlers) │         │
-│   └───────────────────┘   └───────────────────┘   └───────────────────┘         │
-│           │                        │                        │                   │
-│           ▼                        ▼                        ▼                   │
-│    ┌─────────────┐         ┌───────────────┐        ┌─────────────┐             │
-│    │InputContext │         │DetectionResult│        │OutputResult │             │
-│    └─────────────┘         └───────────────┘        └─────────────┘             │
-│                                                                                 │
-│  ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─    │
-│                                                                                 │
-│   ┌─────────────────────────────────────────────────────────────────────────┐   │
-│   │                    HOOK SYSTEM (v1.6.6)                                 │   │
-│   │                                                                         │   │
-│   │   ┌─────────────────┐   ┌─────────────────┐   ┌─────────────────────┐   │   │
-│   │   │  HookRegistry   │   │ Pipeline Hooks  │   │ Output Handler      │   │   │
-│   │   │  (discovery)    │   │ (4 hook points) │   │ Lifecycle Hooks     │   │   │
-│   │   └─────────────────┘   └─────────────────┘   └─────────────────────┘   │   │
-│   │                                                                         │   │
-│   └─────────────────────────────────────────────────────────────────────────┘   │
-│                                                                                 │
-│  ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─    │
-│                                                                                 │
-│   ┌─────────────────────────────────────────────────────────────────────────┐   │
-│   │                    REGISTRIES & DISCOVERY                               │   │
-│   │                                                                         │   │
-│   │   ┌───────────────┐  ┌────────────────┐  ┌────────────────────────┐     │   │
-│   │   │LoaderRegistry │  │DetectorRegistry│  │OutputHandlerRegistry   │     │   │
-│   │   │(case-insens.) │  │(case-insens.)  │  │(case-insens.)          │     │   │
-│   │   └───────────────┘  └────────────────┘  └────────────────────────┘     │   │
-│   │                                                                         │   │
-│   │   Discovery: Entry points | Plugin directories | Built-in | Runtime     │   │
-│   └─────────────────────────────────────────────────────────────────────────┘   │
-│                                                                                 │
-└─────────────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                     PLUGIN ARCHITECTURE OVERVIEW                            │
+└─────────────────────────────────────────────────────────────────────────────┘
+
+                    ┌─────────────────────────────────────┐
+                    │         MeteorDetectionPipeline     │
+                    └───────────────┬─────────────────────┘
+                                    │
+         ┌──────────────────────────┼──────────────────────────┐
+         │                          │                          │
+         ▼                          ▼                          ▼
+┌─────────────────┐      ┌─────────────────┐      ┌─────────────────┐
+│  INPUT LOADERS  │      │    DETECTORS    │      │ OUTPUT HANDLERS │
+├─────────────────┤      ├─────────────────┤      ├─────────────────┤
+│ BaseInputLoader │      │  BaseDetector   │      │BaseOutputHandler│
+│    (ABC)        │      │     (ABC)       │      │     (ABC)       │
+├─────────────────┤      ├─────────────────┤      ├─────────────────┤
+│ • load()        │      │ • detect()      │      │ • save_candidate│
+│ • get_info()    │      │ • compute_score │      │ • save_debug    │
+│                 │      │ • validate_params│     │ • on_* hooks    │
+└────────┬────────┘      └────────┬────────┘      └────────┬────────┘
+         │                        │                        │
+         ▼                        ▼                        ▼
+┌─────────────────┐      ┌─────────────────┐      ┌─────────────────┐
+│ InputRegistry   │      │ DetectorRegistry│      │ OutputRegistry  │
+│ (case-insens.)  │      │ (case-insens.)  │      │ (case-insens.)  │
+└────────┬────────┘      └────────┬────────┘      └────────┬────────┘
+         │                        │                        │
+         └────────────────────────┼────────────────────────┘
+                                  │
+                                  ▼
+                    ┌─────────────────────────────┐
+                    │     Discovery Mechanisms    │
+                    ├─────────────────────────────┤
+                    │ 1. Built-in Plugins         │
+                    │ 2. Entry Points             │
+                    │ 3. Plugin Directory         │
+                    │ 4. Runtime Registration     │
+                    └─────────────────────────────┘
 ```
 
-### 5.2 Plugin Categories
+**Figure 3**: Plugin architecture infrastructure. Each plugin category has an Abstract Base Class defining the contract, a case-insensitive Registry for lookup, and shared Discovery Mechanisms for automatic plugin loading.
 
-The system defines three plugin categories, each implemented as Abstract Base Classes (migrated from Protocol-based interfaces in v1.5.10):
+### 5.2 Data Contracts
 
-**Input Loaders:** Handle various image sources including RAW files, video frames, and pre-processed images. The default `RawImageLoader` processes Bayer-pattern RAW files using the rawpy library. Input loaders return an `InputContext` containing the loaded image data and metadata.
+**To maintain independence between processing layers and enable independent evolution of plugins, all data input/output is performed through strictly defined, version-managed `dataclass` contracts.** Each plugin receives and returns only these contracts—never direct references to other plugins. This architectural decision ensures that input loaders, detectors, and output handlers can be developed, tested, and deployed independently, while schema versioning allows gradual migration without breaking existing integrations.
 
-**Detectors:** Implement meteor detection algorithms. The default `HoughDetector` uses the Probabilistic Hough Transform, but the architecture supports alternative approaches such as machine learning-based detectors. Detectors receive a `DetectionContext` (image pair + parameters) and return a `DetectionResult`.
+```
+┌─────────────────┐      ┌─────────────────┐      ┌─────────────────┐
+│  Input Loader   │      │    Detector     │      │ Output Handler  │
+│                 │      │                 │      │                 │
+│  load()         │      │  detect()       │      │  save()         │
+└────────┬────────┘      └────────┬────────┘      └────────┬────────┘
+         │                        │                        │
+         ▼                        ▼                        ▼
+   ┌────────────┐         ┌────────────────┐         ┌─────────────┐
+   │InputContext│────────▶│DetectionContext│         │ OutputResult│
+   └────────────┘         └───────┬────────┘         └─────────────┘
+                                  │                        ▲
+                                  ▼                        │
+                          ┌────────────────┐               │
+                          │DetectionResult │───────────────┘
+                          └────────────────┘
+```
 
-**Output Handlers:** Manage result persistence including file output, database storage, and custom logging. The default `FileOutputHandler` writes candidate images and maintains progress state. Output handlers return an `OutputResult` and may implement lifecycle hooks for real-time notifications.
+**Figure 4**: Data flow between plugin categories. Each boundary is defined by a versioned dataclass, enabling independent evolution of plugins.
 
-### 5.3 Pipeline Flow with Hook Insertion Points
+| Dataclass | Purpose | Key Fields |
+|-----------|---------|------------|
+| `InputContext` | Loader output | `image_data`, `filepath`, `metadata`, `loader_info` |
+| `DetectionContext` | Detector input | `current_image`, `previous_image`, `roi_mask`, `runtime_params` |
+| `DetectionResult` | Detector output | `is_candidate`, `score`, `lines`, `aspect_ratio`, `metrics`, `extras` |
+| `OutputResult` | Handler output | `saved`, `output_path`, `debug_path`, `handler_info` |
+| `RuntimeParams` | Parameter bundle | `global_params`, `detector` (per-plugin overrides) |
 
-The following diagram illustrates the complete detection pipeline with hook insertion points. Hooks (introduced in v1.6.6) allow external code to filter, transform, or observe data at key stages without modifying core plugin logic:
+**ImageLike Type Alias**: Supports multiple image frameworks for ML integration:
+
+```python
+ImageLike = Union[np.ndarray, torch.Tensor, PIL.Image.Image]
+```
+
+**Schema Versioning**: All contracts include a `schema_version` field (currently version 1). The pipeline normalizes data contracts immediately after plugin methods return, enabling gradual migration without breaking changes.
+
+### 5.3 Registry and Discovery
+
+Plugin registries provide case-insensitive lookup (names "raw", "RAW", "Raw" resolve identically) and automatic discovery:
+
+**Discovery Order**:
+1. Built-in plugins (RawImageLoader, HoughDetector, FileOutputHandler)
+2. Entry points (sorted alphabetically)
+3. Plugin directories (`~/.detect_meteors/plugins/`)
+4. Runtime registrations
+
+**Registry Operations**:
+- `Registry.get(name)` — Get plugin class by name
+- `Registry.create(name, config)` — Create configured instance
+- `Registry.list_available()` — List registered plugin names
+
+---
+
+## 6. Hook System
+
+### 6.1 Purpose and Design
+
+The hook system enables **cross-cutting functionality without modifying core detection logic**. This architectural decision ensures that telemetry collection, real-time filtering, and data transformation capabilities can be added, removed, or modified independently of the plugin implementations.
+
+**Strategic Value**: By separating concerns, the system achieves:
+- **Telemetry**: Performance metrics collection across the entire pipeline
+- **Filtering**: Dynamic file exclusion or candidate adjustment based on external criteria  
+- **Transformation**: Image preprocessing or result post-processing for specialized workflows
+- **Notification**: Real-time alerts triggered by detection events
+
+Hooks are managed through a centralized `HookRegistry` and discovered through entry points, plugin directories, or runtime registration.
+
+### 6.2 Pipeline Hooks
+
+The following diagram shows how hooks intercept the processing flow at strategic points, enabling telemetry, filtering, and transformation without modifying core logic:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -302,170 +515,96 @@ The following diagram illustrates the complete detection pipeline with hook inse
 │  │ 1. Initialize│───▶│ 2. Collect   │───▶│ 3. ROI Selection     │            │
 │  │    Pipeline  │    │    Files     │    │    (if enabled)      │            │
 │  └──────────────┘    └──────────────┘    └──────────────────────┘            │
-│         │                  │                      │                          │
-│         │                  ▼                      ▼                          │
-│         │    ┌──────────────────────┐   ┌──────────────────────┐             │
-│         │    │ HOOK: on_file_found  │   │ 4. Process Batches   │             │
-│         │    │ Filter files before  │   │    (parallel/seq)    │             │
-│         │    │ loading              │   └──────────────────────┘             │
-│         │    └──────────────────────┘            │                           │
-│         │                                        ▼                           │
-│         │                            ┌─────────────────────────────┐         │
-│         │                            │      INPUT LOADER           │         │
-│         │                            │   load(filepath) → context  │         │
-│         │                            └─────────────────────────────┘         │
-│         │                                        │                           │
-│         │                                        ▼                           │
-│         │                            ┌─────────────────────────────┐         │
-│         │                            │ HOOK: on_image_loaded       │         │
-│         │                            │ Transform image/metadata    │         │
-│         │                            └─────────────────────────────┘         │
-│         │                                        │                           │
-│         │                                        ▼                           │
-│         │                            ┌─────────────────────────────┐         │
-│         │                            │       DETECTOR              │         │
-│         │                            │   detect(ctx) → result      │         │
-│         │                            └─────────────────────────────┘         │
-│         │                                        │                           │
-│         │                                        ▼                           │
-│         │                            ┌─────────────────────────────┐         │
-│         │                            │ HOOK: on_detection_complete │         │
-│         │                            │ Adjust score/candidate flag │         │
-│         │                            └─────────────────────────────┘         │
-│         │                                        │                           │
-│         │                                        ▼                           │
-│         │                            ┌─────────────────────────────┐         │
-│         │                            │     OUTPUT HANDLER          │         │
-│         │                            │   save_candidate() → result │         │
-│         │                            └─────────────────────────────┘         │
-│         │                                        │                           │
-│         │                                        ▼                           │
-│         │                            ┌─────────────────────────────┐         │
-│         │                            │ HOOK: on_output_saved       │         │
-│         │                            │ Telemetry/notifications     │         │
-│         │                            └─────────────────────────────┘         │
-│         │                                        │                           │
-│         │                                        ▼                           │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────────────┐            │
-│  │ 6. Finalize  │◀───│ 5. Save      │◀───│ Results              │            │
-│  │    & Report  │    │    Results   │    └──────────────────────┘            │
-│  └──────────────┘    └──────────────┘                                        │
+│                            │                      │                          │
+│                            │                      ▼                          │
+│                            │          ┌──────────────────────┐               │
+│                            │          │ 4. Process Batches   │               │
+│                            │          │    (parallel/seq)    │               │
+│                            │          └──────────────────────┘               │
+│                            │                      │                          │
+│                            ▼                      ▼                          │
+│  ┌─────────────────────────────┐      ┌─────────────────────────────┐        │
+│  │ ★ Hook: on_file_found       │      │        INPUT LOADER         │        │
+│  │   Filter files before load  │      │        load() → context     │        │
+│  └─────────────────────────────┘      └─────────────────────────────┘        │
+│                                                   │                          │
+│                                                   ▼                          │
+│                                       ┌─────────────────────────────┐        │
+│                                       │ ★ Hook: on_image_loaded     │        │
+│                                       │   Transform image/metadata  │        │
+│                                       └─────────────────────────────┘        │
+│                                                   │                          │
+│                                                   ▼                          │
+│                                       ┌─────────────────────────────┐        │
+│                                       │          DETECTOR           │        │
+│                                       │     detect() → result       │        │
+│                                       └─────────────────────────────┘        │
+│                                                   │                          │
+│                                                   ▼                          │
+│                                       ┌──────────────────────────────┐       │
+│                                       │ ★ Hook: on_detection_complete│       │
+│                                       │   Adjust score/candidate     │       │
+│                                       └──────────────────────────────┘       │
+│                                                   │                          │
+│                                                   ▼                          │
+│                                       ┌─────────────────────────────┐        │
+│                                       │       OUTPUT HANDLER        │        │
+│                                       │     save_candidate()        │        │
+│                                       └─────────────────────────────┘        │
+│                                                   │                          │
+│                                                   ▼                          │
+│                                       ┌─────────────────────────────┐        │
+│                                       │ ★ Hook: on_output_saved     │        │
+│                                       │   Telemetry/notifications   │        │
+│                                       └─────────────────────────────┘        │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 5.4 Hook System (v1.6.6)
+**Figure 5**: Hook insertion points in the detection pipeline. Each hook (★) provides an opportunity to intercept, filter, transform, or observe data without modifying the core processing sequence.
 
-Version 1.6.6 introduces a comprehensive pipeline hook system managed through a centralized `HookRegistry`. Hooks enable cross-cutting functionality—such as filtering, transformation, and telemetry—without modifying core plugin logic.
-
-#### 5.4.1 Pipeline Hooks
-
-The pipeline invokes four hook points during processing:
+Four hook points provide insertion opportunities at key pipeline stages:
 
 | Hook | Signature | Invocation Point | Use Case |
 |------|-----------|------------------|----------|
 | `on_file_found` | `(filepath: str) -> bool` | After file collection | Filter/exclude files before loading |
-| `on_image_loaded` | `(context: InputContext) -> InputContext` | After InputContext normalized | Transform image/metadata |
+| `on_image_loaded` | `(context: InputContext) -> InputContext` | After input normalization | Transform image/metadata |
 | `on_detection_complete` | `(result, context) -> DetectionResult` | After detector returns | Adjust score/candidate flag |
 | `on_output_saved` | `(result: OutputResult) -> None` | After output handler returns | Telemetry/metrics collection |
 
-#### 5.4.2 Output Handler Lifecycle Hooks
+### 6.3 Output Handler Lifecycle Hooks
 
-Output Handlers may additionally implement lifecycle hooks for per-frame and pipeline-level events:
+Output handlers may implement additional lifecycle hooks:
 
-| Hook | Signature | Status | Use Case |
-|------|-----------|--------|----------|
-| `on_detection_result` | `(context, result, filepath) -> None` | Invoked | Per-frame inspection, logging |
-| `on_candidate_detected` | `(filename, saved, score, aspect_ratio) -> None` | Invoked | Real-time notifications |
-| `on_batch_complete` | `(processed, detected, batch_size) -> None` | Reserved | Progress reporting (v2.0) |
-| `on_pipeline_complete` | `(total_processed, total_detected, elapsed) -> None` | Reserved | Final summary (v2.0) |
+| Hook | Signature | Use Case |
+|------|-----------|----------|
+| `on_detection_result` | `(context, result, filepath) -> None` | Per-frame inspection, logging |
+| `on_candidate_detected` | `(filename, saved, score, aspect_ratio) -> None` | Real-time notifications |
+| `on_batch_complete` | `(processed, detected, batch_size) -> None` | Progress reporting |
+| `on_pipeline_complete` | `(total_processed, total_detected, elapsed) -> None` | Final summary |
 
-#### 5.4.3 HookRegistry and Discovery
+### 6.4 HookRegistry and Discovery
 
-Hooks are discovered through the standard plugin discovery mechanisms:
+Hooks are discovered through standard mechanisms:
 
-- **Entry points:** Register under `detect_meteors.hook` entry point group
-- **Plugin directories:** Place hook classes in `~/.detect_meteors/hook_plugins/`
-- **Runtime registration:** `HookRegistry.register(MyHook)` for tests/single-process runs
+- **Entry points**: Register under `detect_meteors.hook` group
+- **Plugin directories**: Place hook classes in `~/.detect_meteors/hook_plugins/`
+- **Runtime registration**: `HookRegistry.register(MyHook)` for tests
 
-**Multiprocessing Note:** Runtime registration is single-process only. For production with `num_workers > 1`, use discovery mechanisms (entry points or plugin directories).
-
-#### 5.4.4 Hook Error Handling
-
-The `hook_error_mode` parameter in `PipelineConfig` controls error handling:
+**Error Handling**: The `hook_error_mode` configuration controls behavior:
 - `"raise"` (default): Exceptions propagate and halt processing
-- `"warn"`: Log warnings and continue processing (recommended for production)
+- `"warn"`: Log warnings and continue (recommended for production)
 
-### 5.5 Data Contracts
+---
 
-Each processing layer communicates through well-defined dataclasses. All contracts include a `schema_version` field (currently version 1) for forward-compatible evolution:
+## 6.5 Pipeline Configuration
 
-| Dataclass | Purpose | Key Fields | Schema Version |
-|-----------|---------|------------|----------------|
-| `InputContext` | Loader output | `image_data`, `filepath`, `metadata`, `loader_info` | 1 |
-| `DetectionContext` | Detector input | `current_image`, `previous_image`, `roi_mask`, `runtime_params`, `metadata` | 1 |
-| `DetectionResult` | Detector output | `is_candidate`, `score`, `lines`, `aspect_ratio`, `debug_image`, `metrics`, `extras` | 1 |
-| `OutputResult` | Handler output | `saved`, `output_path`, `debug_path`, `handler_info`, `metrics` | 1 |
-| `RuntimeParams` | Parameter bundle | `global_params`, `detector` (per-plugin overrides) | 1 |
-
-**ImageLike Type Alias (v1.6.1):** Supports multiple image frameworks for ML-based detector integration:
-
-```python
-ImageLike = Union[np.ndarray, torch.Tensor, PIL.Image.Image]
-```
-
-**DetectionResult Enhancements (v1.6.1):**
-- `metrics` field for standardized detector diagnostics (`duration_ms`, `num_contours`, `mask_area`, `hough_votes`)
-- `extras` field for detector-specific data (bounding boxes, polygons, masks)
-- `to_dict()` method for JSON serialization support
-
-### 5.6 Registry System (v1.5.11)
-
-Plugin registries provide case-insensitive lookup and automatic discovery. Names like "raw", "RAW", and "Raw" all resolve to the same loader, improving usability and reducing configuration errors.
-
-**Registry Operations:**
-- `Registry.register(cls)` — Register a plugin class
-- `Registry.get(name)` — Get plugin class by name (case-insensitive)
-- `Registry.create(name, config)` — Create configured instance
-- `Registry.create_default()` — Create with zero-arg ConfigType defaults
-- `Registry.list_available()` — List registered plugin names
-- `Registry.discover()` — Trigger discovery (automatic on first use)
-
-**Discovery Order (duplicates warn but don't overwrite):**
-1. Built-in plugins (RawImageLoader, HoughDetector, FileOutputHandler)
-2. Entry points (sorted alphabetically)
-3. Plugin directories (sorted alphabetically)
-4. Runtime registrations via `Registry.register()`
-
-### 5.7 Schema Versioning and Normalization (v1.6.1)
-
-Schema versioning enables gradual migration of plugins without breaking changes. The pipeline normalizes data contracts immediately after plugin methods return:
-
-| Dataclass | normalize function | converter registration |
-|-----------|-------------------|------------------------|
-| `InputContext` | `normalize_input_context()` | `register_input_context_converter()` |
-| `DetectionContext` | `normalize_detection_context()` | `register_detection_context_converter()` |
-| `DetectionResult` | `normalize_detection_result()` | `register_detection_result_converter()` |
-| `OutputResult` | `normalize_output_result()` | `register_output_result_converter()` |
-
-**Normalization Flow:**
-1. Plugin returns a dataclass instance with its implemented `schema_version`
-2. Pipeline calls the appropriate `normalize_*()` function
-3. If version matches current, instance passes through unchanged
-4. If version is older, registered converters upgrade the instance
-5. If no converter exists for an older version, pipeline raises an error
-
-### 5.8 Pipeline Configuration (v1.6.5)
-
-Version 1.6.5 enables complete pipeline configuration through YAML/JSON files and CLI arguments, providing flexible deployment options.
-
-#### 5.8.1 Configuration Files
+Complete pipeline configuration through YAML/JSON files:
 
 ```yaml
 # pipeline.yaml
 target_folder: ./rawfiles
 output_folder: ./candidates
-debug_folder: ./debug_masks
 
 params:
   diff_threshold: 8
@@ -474,158 +613,81 @@ params:
 
 # Plugin selection
 input_loader_name: raw
-input_loader_config:
-  binning: 1
-  normalize: true
-
 detector_name: hough
-detector_config:
-  use_probabilistic: true
-
 output_handler_name: file
-output_handler_config:
-  overwrite: false
 
-# Hook configuration (v1.6.6)
+# Hook configuration
 hooks:
   - name: telemetry_hook
     config:
       endpoint: https://metrics.example.com
 ```
 
-#### 5.8.2 CLI Plugin Selection
-
-```bash
-# Select plugins by name
-python detect_meteors_cli.py \
-    --config pipeline.yaml \
-    --input-loader raw \
-    --detector hough \
-    --output-handler file
-
-# Override config with CLI arguments
-python detect_meteors_cli.py \
-    --config pipeline.yaml \
-    --detector-config '{"use_probabilistic": true}'
-```
-
-#### 5.8.3 Configuration Precedence
-
-When multiple sources provide configuration (highest to lowest):
-
-1. CLI arguments (`--detector`, `--detector-config`, etc.)
-2. Configuration file (`--config pipeline.yaml`)
+**Configuration Precedence** (highest to lowest):
+1. CLI arguments
+2. Configuration file
 3. Built-in defaults
 
 ---
 
-## 6. Internationalization (v1.5.13)
+# Part III: Implementation and Evolution
 
-Version 1.5.13 introduces internationalization (i18n) support, enabling multilingual user interfaces while maintaining English for system-level output.
+## 7. Implementation Details
 
-### 6.1 Localization Policy
+### 7.1 Parallel Processing
 
-The system distinguishes between user-facing messages and technical output:
-
-| Category            | Language Policy        | Examples                           |
-|---------------------|------------------------|------------------------------------|
-| UI/UX Messages      | Localized              | Progress, prompts, confirmations   |
-| System Output       | English (invariant)    | Logs, debug info, exceptions       |
-| File Names          | ASCII (portable)       | Output files, progress.json        |
-| Technical Terms     | English (untranslated) | "NPF Rule", "Hough Transform"      |
-
-### 6.2 Implementation
-
-Locale selection follows a precedence order: CLI option (`--locale`) → environment variable (`DETECT_METEORS_LOCALE`) → system default. Message catalogs use YAML format with ICU-style plural rules for proper grammatical handling across languages.
-
-```yaml
-# Example: meteor_core/locales/en/messages.yaml
-detection:
-  found_candidates: "{count, plural, one {Found # candidate} other {Found # candidates}}"
-```
-
-Currently supported locales: English (en), Japanese (ja).
-
----
-
-## 7. Implementation and Performance
-
-### 7.1 Parallel Batch Processing
-
-The system utilizes a `ProcessPoolExecutor` to distribute image batches across available CPU cores, bypassing the Python Global Interpreter Lock (GIL). Memory usage is dynamically managed by estimating the footprint of RAW buffers and difference arrays, preventing paging on limited-RAM systems.
+The system utilizes `ProcessPoolExecutor` to distribute image batches across CPU cores, bypassing the Python GIL. Memory usage is dynamically managed by estimating RAW buffer footprint, preventing paging on limited-RAM systems.
 
 ### 7.2 Resume Capability
 
-To support long-duration processing, the system maintains an atomic JSON progress file containing a SHA-256 hash of the processing parameters. This ensures that processing can be interrupted and resumed without data loss or parameter inconsistency. Version 1.5.13 adds progress file normalization helpers for cross-platform compatibility.
+Long-duration processing is supported through atomic JSON progress files containing SHA-256 hashes of processing parameters. This ensures interrupted processing can resume without data loss or parameter inconsistency.
 
-### 7.3 Code Quality and Development Toolchain
+### 7.3 Maintainability and Deployment
 
-The codebase follows modern Python standards with comprehensive tooling:
+The system incorporates features that enhance maintainability and global deployment:
 
-**v1.5.8–1.5.9:** Introduced flake8 linting, Black formatting, and pre-commit hooks. Configuration follows PEP 621 standards using `pyproject.toml` for project metadata and build system configuration.
-
-**v1.6.0 (Toolchain Modernization):** Migrated from pip/black/flake8 to uv/ruff for faster, unified development workflow:
-- **uv**: Rust-based Python package manager (10-100× faster than pip)
-- **Ruff**: Rust-based linter and formatter replacing both Black and flake8
-- Unified configuration in `pyproject.toml` (removed `.flake8`)
-- Updated `.pre-commit-config.yaml` to use local Ruff hooks
-- Simplified developer setup: `uv sync --all-extras` installs everything
+- **Development Toolchain**: Modernized with uv (Rust-based package manager, 10-100× faster than pip) and Ruff (unified linter/formatter), with configuration consolidated in `pyproject.toml` following PEP 621
+- **Internationalization**: Multilingual UI support (English/Japanese) while maintaining English for system output, file names, and technical terms—ensuring portability and consistency across deployments
 
 ---
 
 ## 8. Version History
 
-The following table summarizes major features introduced in each version:
-
-| Version | Date       | Key Features                                                        |
-|---------|------------|---------------------------------------------------------------------|
-| 1.5.0   | 2025-11-29 | Sensor type presets for simplified NPF configuration                |
-| 1.5.1   | 2025-11-30 | Medium format sensor support (MF44X33, MF54X40)                     |
-| 1.5.2   | 2025-12-01 | Sensor override validation with automatic warnings                  |
-| 1.5.3   | 2025-12-02 | Fisheye lens correction (equisolid angle projection)                |
-| 1.5.4   | 2025-12-03 | ROI display improvement, NOTICE document                            |
-| 1.5.5   | 2025-12-05 | Code architecture refactoring, meteor_core package                  |
-| 1.5.6   | 2025-12-07 | Plugin architecture design (inputs/outputs/detectors)               |
-| 1.5.7   | 2025-12-08 | Progress metadata enrichment (params, ROI, processing_params)       |
-| 1.5.8   | 2025-12-09 | Code quality improvements (flake8, Black, pre-commit)               |
-| 1.5.9   | 2025-12-10 | PEP 621 project configuration (pyproject.toml)                      |
-| 1.5.10  | 2025-12-11 | Protocol → ABC migration for plugin architecture                    |
-| 1.5.11  | 2025-12-15 | Case-insensitive registry lookup, plugin directory standardization  |
-| 1.5.12  | 2025-12-18 | Custom exception hierarchy, diagnostic reporting, structured logging|
-| 1.5.13  | 2025-12-19 | Internationalization (i18n) with English/Japanese support           |
-| 1.6.0   | 2025-12-21 | Development toolchain modernization (uv/ruff)                       |
-| 1.6.1   | 2025-12-22 | Schema versioning, ImageLike type, DetectionResult metrics          |
-| 1.6.5   | 2025-12-24 | Pipeline configuration files (YAML/JSON), CLI plugin selection      |
-| 1.6.6   | 2025-12-27 | Pipeline hook system, HookRegistry for centralized hook management  |
+| Version | Key Features |
+|---------|--------------|
+| 1.3.x | Auto-parameter estimation from noise analysis |
+| 1.4.x | NPF Rule integration, EXIF metadata extraction |
+| 1.5.0–1.5.2 | Sensor type presets, medium format support |
+| 1.5.3 | Fisheye lens correction (equisolid angle projection) |
+| 1.5.6–1.5.13 | Plugin architecture, ABC migration, i18n support |
+| 1.6.0 | Development toolchain modernization (uv/ruff) |
+| 1.6.1 | Schema versioning, ImageLike type, DetectionResult metrics |
+| 1.6.5 | Pipeline configuration files, CLI plugin selection |
+| 1.6.6 | Pipeline hook system, HookRegistry |
 
 ---
 
 ## 9. Conclusion
 
-The presented software (v1.6.6) offers a scientifically rigorous approach to automated meteor detection. By integrating EXIF metadata, the NPF rule, sensor type presets, and fisheye lens correction, the system moves beyond arbitrary thresholding, adapting its detection logic to the physical reality of the optical setup. The equisolid angle projection compensation enables accurate detection even with ultra-wide fisheye lenses commonly used for meteor shower observation.
+This system achieves automated meteor detection through two complementary pillars:
 
-The modular plugin architecture introduced in v1.5.6 and refined through v1.6.6 provides extensibility for diverse imaging systems, from consumer cameras to professional medium format systems. Schema versioning and multi-framework image support (v1.6.1) prepare the architecture for ML-based detector integration. The comprehensive hook system (v1.6.6) enables telemetry, filtering, and transformation capabilities without modifying core detection logic. Pipeline configuration files and CLI plugin selection (v1.6.5) provide flexible deployment options. Internationalization support (v1.5.13) enhances accessibility for a global user base while maintaining system integrity through consistent technical output. The modernized development toolchain (v1.6.0) improves contributor experience with faster dependency management and unified code quality tools.
+**Scientific Rigor**: By integrating EXIF metadata with the NPF Rule, detection thresholds adapt dynamically to the physical characteristics of each optical setup—focal length, pixel pitch, aperture, and lens type. This physics-based approach eliminates manual threshold tuning and ensures consistent precision across configurations ranging from consumer cameras to professional medium format systems with fisheye lenses.
 
-Future development targets the v2.0 stable release, which will include batch/pipeline-level hooks (`on_batch_complete`, `on_pipeline_complete`), machine learning integration for transient event classification, and potential GPU acceleration for real-time processing capabilities.
+**Architectural Flexibility**: The modular plugin architecture with pipeline hooks enables customization without modifying core detection logic. Input loaders, detectors, and output handlers can be independently developed and deployed, while hooks provide non-invasive extension points for telemetry, filtering, and transformation.
+
+Together, these foundations prepare the system for v2.0 evolution: ML-based detector integration through the existing plugin interface, comprehensive telemetry via batch/pipeline-level hooks, and potential GPU acceleration for real-time processing capabilities.
 
 ---
 
 ## References
 
-For detailed technical documentation, consult the following resources:
-
-1. [[Technical Processing Overview]] — Complete algorithm documentation
-2. [[Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
-3. [[Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
-4. [[Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
-5. [[Technical Processing Overview v1.5 Architecture Additions]] — Plugin architecture design and ABC migration
-6. [[Technical Processing Overview v1.6 Architecture Additions]] — Hook system, schema versioning, and pipeline configuration
-7. [PLUGIN_AUTHOR_GUIDE](https://github.com/shin3tky/detect_meteors/blob/main/PLUGIN_AUTHOR_GUIDE.md) — Plugin development documentation (v1.5.6+)
-8. [RELEASE_NOTES_1.5](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.5.md) — Comprehensive v1.5.x release notes
-9. [RELEASE_NOTES_1.6](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.6.md) — Comprehensive v1.6.x release notes
+1. [PLUGIN_AUTHOR_GUIDE](https://github.com/shin3tky/detect_meteors/blob/main/PLUGIN_AUTHOR_GUIDE.md) — Plugin development documentation
+2. [RELEASE_NOTES_1.5](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.5.md) — v1.5.x release notes
+3. [RELEASE_NOTES_1.6](https://github.com/shin3tky/detect_meteors/blob/main/RELEASE_NOTES_1.6.md) — v1.6.x release notes
+4. [NPF_RULE](https://github.com/shin3tky/detect_meteors/blob/main/NPF_RULE.md) — NPF Rule explanation
 
 ---
 
-*Document Version: 2.2*  
-*Last Updated: 2025-12-27*  
+*Document Version: 3.5*  
+*Last Updated: 2025-12-28*  
 *Software Version: 1.6.6*
