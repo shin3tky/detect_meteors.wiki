@@ -18,13 +18,24 @@ This software implements a frame-differencing approach that exploits the fundame
 
 ### 1.3 Document Scope
 
-This overview emphasizes architectural understanding and core algorithmic principles. Detailed implementations of specific features are documented in supplementary materials:
+This overview covers the **image processing algorithms** for meteor detection, from RAW loading through candidate classification. The document scope extends through v1.5.3, which introduced fisheye lens correction.
+
+**Supplementary Documents — Image Processing**:
+
+The following documents provide detailed explanations of the image processing algorithms and physics-based parameter optimization:
 
 - **v1.3 Additions**: Auto-parameter estimation (diff_threshold, min_area, min_line_score)
 - **v1.4 Additions**: NPF Rule integration and EXIF metadata extraction
-- **v1.5 Additions**: Sensor presets, medium format support, fisheye lens correction, plugin architecture, and internationalization (i18n)
+- **v1.5 Additions**: Sensor presets, medium format support, fisheye lens correction
 
-**Note regarding the Appendices (v1.3/v1.4)**: These sections are deliberately detailed to serve as both a historical record of the algorithm's evolution and a tutorial for contributors. They explain not just how the code works, but why specific architectural decisions were made, evolving from statistical estimation to physics-based optimization.
+**Supplementary Documents — Software Architecture**:
+
+Technical architecture topics (plugin system, internationalization, development toolchain) are documented separately:
+
+- **v1.5 Architecture Additions**: Plugin architecture, ABC migration, and internationalization (i18n)
+- **v1.6 Architecture Additions**: Pipeline hook system, development toolchain modernization
+
+**Note regarding the Image Processing Additions (v1.3/v1.4/v1.5)**: These sections are deliberately detailed to serve as both a historical record of the algorithm's evolution and a tutorial for contributors. They explain not just how the code works, but why specific architectural decisions were made, evolving from statistical estimation to physics-based optimization.
 
 ---
 
@@ -158,9 +169,12 @@ The detection algorithm follows a sequential multi-stage pipeline, where each st
  └─────────────────────┘
 ```
 
-### 2.2 Parameter Estimation Architecture (v1.2+)
+### 2.2 Parameter Estimation Architecture
 
-The system supports both manual parameter specification and automatic estimation:
+The system supports both manual parameter specification and automatic estimation. A significant evolution occurred from v1.3 through v1.4:
+
+- **v1.3**: Introduced statistical auto-estimation for `diff_threshold`, `min_area`, and `min_line_score`
+- **v1.4**: Integrated physics-based NPF Rule optimization using EXIF metadata
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -176,7 +190,7 @@ The system supports both manual parameter specification and automatic estimation
            ▼                          ▼                          ▼
  ┌─────────────────────┐   ┌─────────────────────┐   ┌─────────────────────┐
  │ diff_threshold      │   │ min_area            │   │ min_line_score      │
- │ (v1.2.1+)           │   │ (v1.3.1+)           │   │ (v1.3.1+)           │
+ │ (v1.3+)             │   │ (v1.3+)             │   │ (v1.3+)             │
  ├─────────────────────┤   ├─────────────────────┤   ├─────────────────────┤
  │ Source: Frame diffs │   │ Source: Star sizes  │   │ Source: Geometry    │
  │ Method: Percentile  │   │ Method: 75th %ile   │   │ Method: Diagonal    │
@@ -186,7 +200,7 @@ The system supports both manual parameter specification and automatic estimation
            │                          │                          │
            ▼                          ▼                          ▼
  ┌─────────────────────────────────────────────────────────────────────────┐
- │                    NPF Rule Optimization (v1.4.1+)                      │
+ │                    NPF Rule Optimization (v1.4+)                        │
  │  ┌─────────────────────────────────────────────────────────────────┐    │
  │  │  EXIF Metadata: focal_length, iso, exposure_time, aperture      │    │
  │  └──────────────────────────────┬──────────────────────────────────┘    │
@@ -202,7 +216,7 @@ The system supports both manual parameter specification and automatic estimation
            │                          │                          │
            ▼                          ▼                          ▼
  ┌─────────────────────────────────────────────────────────────────────────┐
- │                    Sensor Presets & Lens Correction (v1.5.x)            │
+ │                    Sensor Presets & Lens Correction (v1.5+)             │
  │                                                                         │
  │  --sensor-type MFT/APS-C/FF/MF44X33...  │  --fisheye (equisolid proj.)  │
  │                                                                         │
@@ -226,9 +240,9 @@ Digital camera sensors employ a Bayer color filter array (CFA), where each pixel
 
 For a Bayer pattern at position (i, j):
 
-```
-binned[i/2, j/2] = (pixel[i,j] + pixel[i,j+1] + pixel[i+1,j] + pixel[i+1,j+1]) / 4
-```
+$$
+P_{binned}(i/2, j/2) = \frac{1}{4} \sum_{k=0}^{1}\sum_{l=0}^{1} P_{raw}(2i+k, 2j+l)
+$$
 
 This averaging operation produces three key benefits:
 
@@ -242,9 +256,9 @@ The implementation employs NumPy strided array views to avoid data copying, achi
 
 The fundamental insight enabling meteor detection is temporal isolation: meteors appear in exactly one frame while stars persist across frames. The absolute difference operation isolates transient signals:
 
-```
-D(x,y) = |I₂(x,y) - I₁(x,y)|
-```
+$$
+D(x,y) = |I_t(x,y) - I_{t-1}(x,y)|
+$$
 
 OpenCV's `cv2.absdiff()` function provides SIMD-optimized per-pixel absolute differences, handling unsigned integer data without overflow.
 
@@ -260,17 +274,16 @@ OpenCV's `cv2.absdiff()` function provides SIMD-optimized per-pixel absolute dif
 
 The grayscale difference image is converted to a binary mask using a global threshold:
 
-```
-M(x,y) = { 255  if D(x,y) > τ
-         {   0  otherwise
-```
+$$
+M(x,y) = \begin{cases} 255 & \text{if } D(x,y) > \tau \\ 0 & \text{otherwise} \end{cases}
+$$
 
 **Threshold selection** critically affects detection sensitivity:
 
 - **Too low**: Excessive false positives from sensor noise
 - **Too high**: Missed detections of faint meteors
 
-The automatic estimation system (v1.2+) addresses this by analyzing actual image statistics rather than assuming fixed noise characteristics. The algorithm employs multiple estimation methods (98th percentile, mean + 1.5σ, median × 3) and selects the minimum value to prioritize sensitivity, relying on downstream geometric filters to reject false positives.
+The automatic estimation system (v1.3+) addresses this by analyzing actual image statistics rather than assuming fixed noise characteristics. The algorithm employs multiple estimation methods (98th percentile, mean + 1.5σ, median × 3) and selects the minimum value to prioritize sensitivity, relying on downstream geometric filters to reject false positives.
 
 See **Technical Processing Overview - v1.3 Additions** for detailed estimation algorithms.
 
@@ -278,9 +291,9 @@ See **Technical Processing Overview - v1.3 Additions** for detailed estimation a
 
 Isolated noise pixels (hot pixels, cosmic ray hits) are removed through morphological opening, a composition of erosion followed by dilation:
 
-```
-A ∘ B = (A ⊖ B) ⊕ B
-```
+$$
+A \circ B = (A \ominus B) \oplus B
+$$
 
 A 3×3 structuring element provides optimal balance: removing single-pixel noise while preserving multi-pixel meteor trails. The operation eliminates structures smaller than the kernel while largely preserving larger connected components.
 
@@ -288,9 +301,9 @@ A 3×3 structuring element provides optimal balance: removing single-pixel noise
 
 Meteor trails exhibit characteristic linearity due to their ballistic trajectories. The Hough Transform maps edge points from image space to parameter space, where collinear points vote for the same (ρ, θ) cell:
 
-```
-ρ = x·cos(θ) + y·sin(θ)
-```
+$$
+\rho = x \cos(\theta) + y \sin(\theta)
+$$
 
 The implementation uses the Probabilistic Hough Line Transform (`cv2.HoughLinesP`), which provides:
 
@@ -300,9 +313,9 @@ The implementation uses the Probabilistic Hough Line Transform (`cv2.HoughLinesP
 
 **Line score** computation aggregates detected segment lengths:
 
-```
-S = Σ √((x₂ᵢ - x₁ᵢ)² + (y₂ᵢ - y₁ᵢ)²)
-```
+$$
+S = \sum_i \sqrt{(x_{2i} - x_{1i})^2 + (y_{2i} - y_{1i})^2}
+$$
 
 High scores indicate strong linear structure characteristic of meteor trails.
 
@@ -312,9 +325,9 @@ Connected components in the binary mask are extracted using Suzuki's border-foll
 
 **Aspect Ratio Analysis:**
 
-```
-R = max(width, height) / min(width, height)
-```
+$$
+R = \frac{\max(\text{width}, \text{height})}{\min(\text{width}, \text{height})}
+$$
 
 | Feature | Typical Ratio | Interpretation |
 |---------|--------------|----------------|
@@ -326,9 +339,11 @@ R = max(width, height) / min(width, height)
 
 A candidate is flagged as a meteor if:
 
-```
-(line_score > min_line_score) AND (aspect_ratio > min_aspect_ratio) AND (area > min_area)
-```
+$$
+(S > S_{min}) \land (R > R_{min}) \land (A > A_{min})
+$$
+
+where $S$ is line score, $R$ is aspect ratio, and $A$ is contour area.
 
 ---
 
@@ -338,14 +353,14 @@ A candidate is flagged as a meteor if:
 
 Version 1.4 introduced physics-based parameter optimization through the NPF Rule (Nightscape Photography Formula), which models star trailing due to Earth's rotation:
 
-```
-Exposure Time (seconds) = (35 × Aperture + 30 × Pixel Pitch) / Focal Length
-```
+$$
+t_{npf} = \frac{35N + 30p}{f}
+$$
 
 Where:
-- **Aperture**: F-number (e.g., f/2.8 → 2.8)
-- **Pixel Pitch**: Physical pixel size in micrometers (μm)
-- **Focal Length**: 35mm equivalent in millimeters
+- $N$ = Aperture f-number (e.g., f/2.8 → 2.8)
+- $p$ = Pixel pitch in micrometers (μm)
+- $f$ = Focal length in millimeters
 
 The coefficients 35 and 30 were empirically determined through extensive testing to account for diffraction limits, point spread function characteristics, and Nyquist sampling constraints.
 
@@ -353,9 +368,9 @@ The coefficients 35 and 30 were empirically determined through extensive testing
 
 Meteors traverse the sky approximately 3× faster than the sidereal rate (Earth's rotation), enabling meteor trail estimation from star trail calculations:
 
-```
-meteor_trail_px ≈ star_trail_px × 3.0
-```
+$$
+L_{meteor} \approx L_{star} \times 3.0
+$$
 
 This relationship informs min_line_score optimization.
 
@@ -389,13 +404,24 @@ Version 1.5 simplified camera configuration through unified sensor presets:
 # v1.4.x: Multiple parameters required
 python detect_meteors_cli.py --sensor-width 17.3 --focal-factor 2.0 --pixel-pitch 3.3
 
-# v1.5.x: Single parameter
+# v1.5+: Single parameter
 python detect_meteors_cli.py --sensor-type MFT
 ```
 
-Available presets include 1INCH, MFT, APS-C, APS-C_CANON, APS-H, FF, MF44X33, and MF54X40.
+Available presets include:
 
-### 5.2 Medium Format Support (v1.5.1)
+| Sensor Type | Sensor Width | Crop Factor | Pixel Pitch |
+|-------------|--------------|-------------|-------------|
+| 1INCH       | 13.2 mm      | 2.7×        | 2.4 μm      |
+| MFT         | 17.3 mm      | 2.0×        | 3.3 μm      |
+| APS-C       | 23.5 mm      | 1.5×        | 3.9 μm      |
+| APS-C_CANON | 22.3 mm      | 1.6×        | 4.1 μm      |
+| APS-H       | 28.7 mm      | 1.3×        | 5.2 μm      |
+| FF          | 36.0 mm      | 1.0×        | 4.3 μm      |
+| MF44X33     | 43.8 mm      | 0.79×       | 3.76 μm     |
+| MF54X40     | 53.4 mm      | 0.64×       | 4.6 μm      |
+
+### 5.2 Medium Format Support
 
 Medium format sensors are larger than 35mm, resulting in crop factors less than 1.0:
 
@@ -405,17 +431,23 @@ Medium format sensors are larger than 35mm, resulting in crop factors less than 
 | MF44X33 | 43.8×32.9mm | 0.79 |
 | MF54X40 | 53.4×40mm | 0.64 |
 
-### 5.3 Fisheye Lens Correction (v1.5.3)
+### 5.3 Fisheye Lens Correction
 
 Fisheye lenses employ non-rectilinear projection geometries causing position-dependent effective focal length. The equisolid angle projection (most common) follows:
 
-```
-r = 2f × sin(θ/2)
-```
+$$
+r = 2f \cdot \sin\left(\frac{\theta}{2}\right)
+$$
+
+The effective focal length at any point is:
+
+$$
+f_{eff}(\theta) = f_{nominal} \times \cos\left(\frac{\theta}{2}\right)
+$$
 
 This results in:
 - **Image center**: Effective focal length = nominal
-- **Image edge**: Effective focal length ≈ 0.707 × nominal
+- **Image edge** (θ = 90°): Effective focal length ≈ 0.707 × nominal
 
 The `--fisheye` flag enables appropriate NPF calculations using the worst-case (edge) focal length, ensuring accurate star trail estimation across the entire field of view.
 
@@ -503,7 +535,7 @@ Porting OpenCV operations to CUDA/OpenCL could provide 5-10× speedup for batch 
 
 The Detect Meteors CLI represents a comprehensive application of computer vision techniques to astronomical image processing. The multi-stage pipeline—combining temporal differencing, morphological operations, Hough line detection, and geometric analysis—achieves robust meteor detection while maintaining manageable false positive rates.
 
-The evolution from v1.2 through v1.5 demonstrates progressive sophistication: from basic percentile-based thresholding to physics-informed NPF Rule optimization, and from manual sensor configuration to unified presets with fisheye correction. Each enhancement maintains backward compatibility while reducing user configuration burden.
+The evolution from v1.3 through v1.5 demonstrates progressive sophistication: from basic percentile-based thresholding to physics-informed NPF Rule optimization, and from manual sensor configuration to unified presets with fisheye correction. Each enhancement maintains backward compatibility while reducing user configuration burden.
 
 The modular architecture facilitates future extensions, including machine learning integration and advanced discrimination algorithms. The system provides a solid foundation for automated meteor detection in both amateur and research astronomical applications.
 
@@ -533,13 +565,34 @@ The modular architecture facilitates future extensions, including machine learni
 
 ### Related Documents
 
+**Image Processing**:
 - [[Technical Processing Overview - v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
 - [[Technical Processing Overview - v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
 - [[Technical Processing Overview - v1.5 Additions|Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
-- [[Technical Processing Overview - v1.5 Architecture Additions|Technical Processing Overview v1.5 Architecture Additions]] - Plugin architecture and internationalization
+
+**Software Architecture**:
+- [[Technical Processing Overview - v1.5 Architecture Additions|Technical Processing Overview v1.5 Architecture Additions]] — Plugin architecture and internationalization
+- [[Technical Processing Overview - v1.6 Architecture Additions|Technical Processing Overview v1.6 Architecture Additions]] — Pipeline hook system and toolchain modernization
 
 ---
 
-*Document Version: 2.0*  
-*Last Updated: 2025-12-20*  
-*Software Version: 1.5.13*
+## Version History
+
+| Version | Key Features |
+|---------|--------------|
+| 1.2.x | Basic temporal differencing, diff_threshold auto-estimation |
+| 1.3.x | Auto-parameter estimation (min_area, min_line_score) |
+| 1.4.x | NPF Rule integration, EXIF metadata extraction |
+| 1.5.0–1.5.2 | Sensor type presets, medium format support |
+| 1.5.3 | Fisheye lens correction (equisolid angle projection) |
+| 1.5.6–1.5.13 | Plugin architecture, ABC migration, i18n support |
+| 1.6.0 | Development toolchain modernization (uv/ruff) |
+| 1.6.1 | Schema versioning, ImageLike type, DetectionResult metrics |
+| 1.6.5 | Pipeline configuration files, CLI plugin selection |
+| 1.6.6 | Pipeline hook system, HookRegistry |
+
+---
+
+*Document Version: 3.0*  
+*Last Updated: 2025-12-29*  
+*Software Version: 1.6.6*
