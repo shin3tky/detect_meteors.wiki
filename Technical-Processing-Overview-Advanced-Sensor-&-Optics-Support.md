@@ -1,4 +1,4 @@
-# Technical Processing Overview - v1.5 Additions
+# Technical Processing Overview Advanced Sensor & Optics Support
 
 ## Sensor Type Presets and Fisheye Lens Correction
 
