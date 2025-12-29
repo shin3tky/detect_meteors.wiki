@@ -211,8 +211,8 @@ We split detector output data into two dictionaries:
 │  │   "num_contours": 3,      │  │   "hough_accumulator": [...],       │     │
 │  │ }                         │  │ }                                   │     │
 │  └───────────────────────────┘  └─────────────────────────────────────┘     │
-│  ▲ Always comparable            ▲ Detector-specific, ignored               │
-│                                   in cross-detector comparison             │
+│  ▲ Always comparable            ▲ Detector-specific, ignored                │
+│                                   in cross-detector comparison              │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
