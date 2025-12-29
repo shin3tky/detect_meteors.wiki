@@ -1,4 +1,4 @@
-# Technical Processing Overview - v1.4 Additions
+# Technical Processing Overview Physics-Based Optimization (NPF Rule)
 
 ## NPF Rule-based Scientific Optimization
 
