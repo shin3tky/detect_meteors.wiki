@@ -1,4 +1,4 @@
-# Technical Processing Overview — Hook System Architecture
+# Technical Processing Overview: Hook System Architecture
 
 ## Detector Contract Evolution for Extensibility and ML Readiness
 
