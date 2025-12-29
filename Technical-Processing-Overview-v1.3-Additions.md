@@ -4,7 +4,7 @@
 
 ### Abstract
 
-Version 1.3.1 introduced comprehensive auto-parameter estimation capabilities, extending the initial diff_threshold estimation (v1.2.1) to include min_area and min_line_score parameters. This document describes the statistical methods, physical rationale, and implementation details for each estimation algorithm. These image-based empirical approaches laid the foundation for the physics-based NPF Rule optimization introduced in v1.4.
+Version 1.3 introduced comprehensive auto-parameter estimation capabilities, extending the initial ``diff_threshold`` estimation to include ``min_area`` and ``min_line_score`` parameters. This document describes the statistical methods, physical rationale, and implementation details for each estimation algorithm. These image-based empirical approaches laid the foundation for the physics-based NPF Rule optimization introduced in v1.4.
 
 For the complete system architecture, see [[Technical Processing Overview|Technical Processing Overview]].
 
@@ -14,15 +14,15 @@ For the complete system architecture, see [[Technical Processing Overview|Techni
 
 ### 1.1 Motivation
 
-Prior to v1.3.1, users needed to manually specify detection parameters based on their equipment and observing conditions. This required iterative experimentation and domain expertise. The auto-parameter estimation system addresses this by deriving optimal parameters directly from the input images.
+Prior to v1.3, users needed to manually specify detection parameters based on their equipment and observing conditions. This required iterative experimentation and domain expertise. The auto-parameter estimation system addresses this by deriving optimal parameters directly from the input images.
 
 ### 1.2 Estimation Strategy
 
-The v1.3.1 estimation system employs a three-phase approach:
+The estimation system employs a three-phase approach:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│              AUTO-PARAMETER ESTIMATION PIPELINE (v1.3.1)                    │
+│                     AUTO-PARAMETER ESTIMATION PIPELINE                      │
 └─────────────────────────────────────────────────────────────────────────────┘
 
      ┌──────────────────────────────────────────────────────────────────┐
@@ -35,7 +35,6 @@ The v1.3.1 estimation system employs a three-phase approach:
 ┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
 │ PHASE 1             │    │ PHASE 2             │    │ PHASE 3             │
 │ diff_threshold      │    │ min_area            │    │ min_line_score      │
-│ (v1.2.1)            │    │ (v1.3.1)            │    │ (v1.3.1)            │
 ├─────────────────────┤    ├─────────────────────┤    ├─────────────────────┤
 │                     │    │                     │    │                     │
 │ Input:              │    │ Input:              │    │ Input:              │
@@ -56,9 +55,9 @@ The v1.3.1 estimation system employs a three-phase approach:
                                       ▼
                     ┌─────────────────────────────────┐
                     │    Optimized Detection Params   │
-                    │  • diff_threshold: 3-25      　 │
+                    │  • diff_threshold: 3-25         │
                     │  • min_area: 3-50 pixels²       │
-                    │  • min_line_score: 40-150     　│
+                    │  • min_line_score: 40-150       │
                     └─────────────────────────────────┘
 ```
 
@@ -77,7 +76,7 @@ The estimation algorithms share common design principles:
 
 ### 2.1 Purpose
 
-The min_area parameter specifies the minimum contour area (in pixels²) required for a candidate to be considered. This filter eliminates single-pixel noise and small artifacts while preserving meteor trails.
+The ``min_area`` parameter specifies the minimum contour area (in pixels²) required for a candidate to be considered. This filter eliminates single-pixel noise and small artifacts while preserving meteor trails.
 
 The key insight is that **meteors produce motion-blurred trails larger than point-source stars**. By measuring the star size distribution, we can set a threshold that excludes stars while capturing meteors.
 
@@ -85,7 +84,7 @@ The key insight is that **meteors produce motion-blurred trails larger than poin
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                    min_area ESTIMATION ALGORITHM                            │
+│                       min_area ESTIMATION ALGORITHM                         │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   Sample Images                Star Detection               Size Distribution
@@ -208,13 +207,16 @@ The formula balances several considerations:
 - Provides safety margin for varying meteor speeds
 
 **Mathematical basis:**
-```
-Star (point source):     Area ≈ π × r²        (circular PSF)
-Meteor (motion blur):    Area ≈ π × r² + L×w  (elongated)
 
-Where L = trail length, w = trail width
-For typical meteors: L×w > π×r², so meteor_area > 2 × star_area
-```
+For a star (point source):
+
+$$A_{star} \approx \pi r^2$$
+
+For a meteor (motion blur):
+
+$$A_{meteor} \approx \pi r^2 + L \times w$$
+
+where $L$ = trail length, $w$ = trail width. For typical meteors: $L \times w > \pi r^2$, so meteor area is typically $> 2 \times$ star area.
 
 ### 2.5 Statistical Validation
 
@@ -258,7 +260,7 @@ Detection Result: 2/2 actual meteors detected
 
 ### 3.1 Purpose
 
-The min_line_score parameter defines the minimum total Hough line segment length required for meteor classification. This filter ensures that candidates exhibit sufficient linear structure.
+The ``min_line_score`` parameter defines the minimum total Hough line segment length required for meteor classification. This filter ensures that candidates exhibit sufficient linear structure.
 
 The estimation leverages the relationship between **image geometry** and **expected meteor trail length**: longer focal lengths produce longer apparent trails, while wider fields of view compress trails.
 
@@ -266,7 +268,7 @@ The estimation leverages the relationship between **image geometry** and **expec
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                 min_line_score ESTIMATION ALGORITHM                         │
+│                    min_line_score ESTIMATION ALGORITHM                      │
 └─────────────────────────────────────────────────────────────────────────────┘
 
         Image Dimensions              Diagonal Calculation
@@ -350,9 +352,7 @@ def estimate_min_line_score_from_image(image_shape, focal_length_mm=None):
 
 The image diagonal provides a scale-independent measure of image size:
 
-```
-Diagonal = √(width² + height²)
-```
+$$D = \sqrt{W^2 + H^2}$$
 
 | Resolution | Diagonal (pixels) | Base Score (2.5%) |
 |-----------|-------------------|-------------------|
@@ -410,9 +410,8 @@ The field of view (FOV) relationship explains why focal length affects apparent 
 ```
 
 **FOV Formula:**
-```
-Horizontal FOV ≈ 2 × arctan(sensor_width / (2 × focal_length))
-```
+
+$$\text{Horizontal FOV} \approx 2 \times \arctan\left(\frac{\text{sensor\_width}}{2 \times f}\right)$$
 
 **Focal Length Examples (35mm full-frame):**
 
@@ -428,9 +427,7 @@ Horizontal FOV ≈ 2 × arctan(sensor_width / (2 × focal_length))
 
 The focal length adjustment normalizes to a 50mm baseline:
 
-```python
-focal_factor = focal_length_mm / 50.0
-```
+$$\text{focal\_factor} = \frac{f}{50}$$
 
 | Focal Length | Factor | Effect on Threshold |
 |-------------|--------|---------------------|
@@ -557,18 +554,18 @@ python detect_meteors_cli.py --auto-params --focal-length 85  # Telephoto
 
 ### 5.1 Limitations of Image-Based Estimation
 
-The v1.3.1 estimation system relies on **empirical image analysis**, which has inherent limitations:
+The v1.3 estimation system relies on **empirical image analysis**, which has inherent limitations:
 
 | Limitation | Description | Impact |
 |-----------|-------------|--------|
 | Camera-agnostic | No sensor-specific calibration | Suboptimal for extreme sensors |
-| ISO-unaware | diff_threshold doesn't adapt to noise level | May miss faint meteors at low ISO |
-| Exposure-unaware | min_area doesn't account for star trailing | May reject trailed stars as meteors |
+| ISO-unaware | ``diff_threshold`` doesn't adapt to noise level | May miss faint meteors at low ISO |
+| Exposure-unaware | ``min_area`` doesn't account for star trailing | May reject trailed stars as meteors |
 | Manual focal length | Requires user to specify lens characteristics | User burden, potential errors |
 
 ### 5.2 Vision for EXIF Integration
 
-Version 1.3.1 documented a roadmap for **EXIF metadata integration**, enabling:
+Version 1.3 documented a roadmap for **EXIF metadata integration**, enabling:
 
 1. **Automatic focal length extraction** from RAW files
 2. **ISO-dependent threshold adjustment** for noise characteristics
@@ -582,12 +579,12 @@ Version 1.3.1 documented a roadmap for **EXIF metadata integration**, enabling:
 │                      EXIF INTEGRATION ROADMAP                               │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
-│   v1.3.1 (This Document)                                                    │
+│   v1.3 (This Document)                                                      │
 │   ├── ✅ Manual --focal-length option                                       │
 │   ├── ✅ Geometry-based min_line_score estimation                           │
 │   └── 📋 EXIF integration planned                                           │
 │                                                                             │
-│   v1.4.1 (Implemented)                                                      │
+│   v1.4 (Implemented)                                                        │
 │   ├── ✅ Automatic EXIF metadata extraction                                 │
 │   ├── ✅ NPF Rule integration (physics-based)                               │
 │   ├── ✅ Star trail length calculation                                      │
@@ -603,7 +600,7 @@ Version 1.3.1 documented a roadmap for **EXIF metadata integration**, enabling:
 
 ## 6. Summary
 
-Version 1.3.1 completed the auto-parameter estimation framework by introducing algorithms for min_area and min_line_score estimation:
+Version 1.3 completed the auto-parameter estimation framework by introducing algorithms for ``min_area`` and ``min_line_score`` estimation:
 
 **min_area Estimation:**
 - Derives threshold from star size distribution
@@ -637,12 +634,6 @@ These image-based empirical approaches provide robust parameter estimation witho
 
 ---
 
-## Document Version
-
-| Field | Value |
-|-------|-------|
-| Document Version | 2.0 |
-| Last Updated | 2025-12-20 |
-| Software Version | 1.5.13 |
-| Predecessor | [[Technical Processing Overview]] |
-| Successor | [[Technical Processing Overview v1.4 Additions]] |
+*Document Version: 2.1*  
+*Last Updated: 2025-12-29*  
+*Software Version: 1.6.6*
