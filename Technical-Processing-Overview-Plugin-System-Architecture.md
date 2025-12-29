@@ -1005,9 +1005,9 @@ These enhancements establish a solid foundation for the v2.0 stable release, ena
 ### Related Documents
 
 - [[Technical Processing Overview|Technical Processing Overview]] — Main system architecture and algorithms
-- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
-- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
-- [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
+- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]] — Auto-parameter estimation methodology
+- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] — NPF Rule and EXIF metadata integration
+- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]] — Sensor presets and fisheye correction
 
 ---
 
@@ -1018,5 +1018,5 @@ These enhancements establish a solid foundation for the v2.0 stable release, ena
 | Document Version | 1.1 |
 | Last Updated | 2025-12-29 |
 | Software Version | 1.5.13 |
-| Predecessor | [[Technical Processing Overview v1.5 Additions]] |
-| Successor | [[Technical Processing Overview v1.6 Architecture Additions]] |
+| Predecessor | [[Technical Processing Overview Advanced Sensor & Optics Support]] |
+| Successor | [[Technical Processing Overview Hook System Architecture]] |
