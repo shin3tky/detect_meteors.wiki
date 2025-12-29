@@ -77,6 +77,8 @@ Version 1.4 established physics-based parameter optimization through NPF Rule in
                     └───────────────────────────────┘
 ```
 
+**Figure 1**: Sensor configuration system architecture. The `--sensor-type` option triggers preset lookup, with support for CLI overrides, validation warnings, and fisheye correction before NPF calculation.
+
 ---
 
 ## 2. Sensor Type Preset System
@@ -219,6 +221,8 @@ def get_sensor_preset(sensor_type: str) -> Optional[Dict]:
 │                                                                            │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 2**: Parameter priority hierarchy. Explicit CLI arguments override preset values, which in turn override system defaults, enabling fine-tuned customization while maintaining convenience.
 
 ### 2.6 Listing Available Presets
 

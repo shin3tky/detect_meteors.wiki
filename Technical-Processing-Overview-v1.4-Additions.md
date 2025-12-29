@@ -96,6 +96,8 @@ The **NPF Rule** (Nightscape Photography Formula), developed by Frédéric Micha
                     └──────────────────────────────┘
 ```
 
+**Figure 1**: NPF Rule-based optimization pipeline. EXIF metadata flows through NPF calculation to determine compliance, which drives star/meteor trail estimation and ultimately determines optimized detection parameters.
+
 ---
 
 ## 2. EXIF Metadata Extraction
@@ -156,6 +158,8 @@ The system employs a fallback chain for maximum RAW format compatibility:
   │ Cons:   No shooting parameters, falls back to v1.3 estimation           │
   └─────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 2**: EXIF extraction strategy chain. The system attempts thumbnail extraction first, falls back to direct PIL/EXIF reading, and finally uses rawpy dimensions as a last resort.
 
 ### 2.4 EXIF Tag Mapping
 

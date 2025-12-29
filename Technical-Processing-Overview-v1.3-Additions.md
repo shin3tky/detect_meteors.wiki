@@ -61,6 +61,8 @@ The estimation system employs a three-phase approach:
                     └─────────────────────────────────┘
 ```
 
+**Figure 1**: Auto-parameter estimation pipeline. Three phases analyze sample images to estimate optimal detection parameters: diff_threshold (noise analysis), min_area (star size distribution), and min_line_score (image geometry).
+
 ### 1.3 Design Philosophy
 
 The estimation algorithms share common design principles:
@@ -109,6 +111,8 @@ The key insight is that **meteors produce motion-blurred trails larger than poin
                     │  min_area = max(P75×2, 10)    │
                     └───────────────────────────────┘
 ```
+
+**Figure 2**: min_area estimation algorithm. Stars are detected using a 98th percentile brightness threshold, and the 75th percentile of star areas multiplied by 2.0 yields the minimum contour area for meteor candidates.
 
 ### 2.3 Implementation
 
@@ -191,6 +195,8 @@ The 98th percentile brightness threshold selects only the brightest 2% of pixels
 │                                                                 │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 3**: Contour size classification for star detection. The 2-100 pixels² range captures actual stars while filtering noise and artifacts.
 
 #### 2.4.3 75th Percentile × 2.0 Formula
 
@@ -307,6 +313,8 @@ The estimation leverages the relationship between **image geometry** and **expec
                   │  clip(score, 40, 150)   │                               │
                   └─────────────────────────┘                               │
 ```
+
+**Figure 4**: min_line_score estimation algorithm. The image diagonal determines the base score (2.5% coefficient), with optional focal length adjustment for field of view effects.
 
 ### 3.3 Implementation
 
@@ -537,6 +545,8 @@ python detect_meteors_cli.py --auto-params --focal-length 85  # Telephoto
   └──────────────────────────────────────────────────────────────────────────┘
 ```
 
+**Figure 5**: Focal length parameter interaction. Only min_line_score is affected by focal length specification; diff_threshold and min_area are derived from image statistics independent of optical configuration.
+
 ### 4.3 Expected Behavior by Lens Type
 
 | Lens Category | Focal Length | Factor | Typical Score | Primary Use Case |
@@ -596,6 +606,8 @@ Version 1.3 documented a roadmap for **EXIF metadata integration**, enabling:
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
+**Figure 6**: EXIF integration roadmap. v1.3 introduced manual focal length support, while v1.4 implemented full EXIF extraction and NPF Rule-based physics optimization.
+
 ---
 
 ## 6. Summary
@@ -622,9 +634,9 @@ These image-based empirical approaches provide robust parameter estimation witho
 
 ### Internal Documents
 
-1. [[Technical Processing Overview|Technical Processing Overview]] - Main system architecture and algorithms
-2. [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] - NPF Rule and EXIF integration
-3. [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] - Sensor presets and fisheye correction
+1. [[Technical Processing Overview|Technical Processing Overview]] — Main system architecture and algorithms
+2. [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF integration
+3. [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
 
 ### Technical Background
 

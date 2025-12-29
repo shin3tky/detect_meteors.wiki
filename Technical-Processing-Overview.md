@@ -169,6 +169,8 @@ The detection algorithm follows a sequential multi-stage pipeline, where each st
  └─────────────────────┘
 ```
 
+**Figure 1**: Processing pipeline with eight stages. Each stage progressively refines candidate detection, from RAW loading through temporal differencing to geometric classification.
+
 ### 2.2 Parameter Estimation Architecture
 
 The system supports both manual parameter specification and automatic estimation. A significant evolution occurred from v1.3 through v1.4:
@@ -227,6 +229,8 @@ The system supports both manual parameter specification and automatic estimation
                      │     Optimized Detection Params     │
                      └────────────────────────────────────┘
 ```
+
+**Figure 2**: Parameter estimation architecture. The system supports both v1.3 image-based statistical estimation and v1.4 physics-based NPF Rule optimization, with automatic fallback when EXIF metadata is unavailable.
 
 ---
 
@@ -482,6 +486,8 @@ The system employs Python's multiprocessing to distribute frame pairs across CPU
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 3**: Parallel processing architecture using ProcessPoolExecutor. Image pairs are distributed across worker processes, bypassing the GIL for true parallelism.
 
 ### 6.2 Memory Optimization
 

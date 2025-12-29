@@ -9,9 +9,9 @@
 ## ⚙️ Technical walkthrough
 
 - [[Technical Processing Summary|Technical Processing Summary]]
-- [[Technical Processing Overview|Technical Processing Overview]] - Complete algorithm documentation
-    - [[v1.3 Additions|Technical Processing Overview v1.3 Additions]] - Auto-parameter estimation methodology
-    - [[v1.4 Additions|Technical Processing Overview v1.4 Additions]] - NPF Rule and EXIF metadata integration
-    - [[v1.5 Additions|Technical Processing Overview v1.5 Additions]] - Sensor presets and fisheye correction
-    - [[v1.5 Architecture Additions|Technical Processing Overview v1.5 Architecture Additions]] - Plugin architecture and internationalization
-    - [[v1.6 Architecture Additions|Technical Processing Overview v1.6 Architecture Additions]] - Detector contract evolution
+- [[Technical Processing Overview|Technical Processing Overview]] — Complete algorithm documentation
+    - [[v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
+    - [[v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
+    - [[v1.5 Additions|Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
+    - [[v1.5 Architecture Additions|Technical Processing Overview v1.5 Architecture Additions]] — Plugin architecture and internationalization
+    - [[v1.6 Architecture Additions|Technical Processing Overview v1.6 Architecture Additions]] — Detector contract evolution

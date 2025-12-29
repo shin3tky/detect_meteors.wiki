@@ -80,6 +80,8 @@ This document covers:
                     └─────────────────────────────┘
 ```
 
+**Figure 1**: Plugin architecture overview. The MeteorDetectionPipeline orchestrates three plugin categories (inputs, detectors, outputs), each with an Abstract Base Class, Registry, and shared discovery mechanisms.
+
 ---
 
 ## 2. Plugin Architecture Design (v1.5.6)
@@ -148,6 +150,8 @@ The plugin architecture addresses several key requirements:
   └─────────────────────────────────────────────────────────────────────────┘
 ```
 
+**Figure 2**: Plugin category overview. Each category (inputs, detectors, outputs) has built-in implementations and well-defined extension points for third-party plugins.
+
 ### 2.3 Discovery Mechanisms
 
 Plugins are loaded through a two-phase system: **discovery** (populating the registry) and **resolution** (looking up plugins by name). Understanding this distinction is important for predictable plugin loading.
@@ -202,6 +206,8 @@ During the discovery phase (`Registry.discover()`), plugins are loaded in this o
   └─────────────────────────────────────────────────────────────────────────┘
 ```
 
+**Figure 3**: Plugin discovery order. Built-in plugins are loaded first, followed by entry points, then plugin directory contents. Duplicates generate warnings but don't overwrite.
+
 #### Resolution Priority
 
 When looking up a plugin via `Registry.get(name)`, the resolution order differs from discovery:
@@ -228,6 +234,8 @@ When looking up a plugin via `Registry.get(name)`, the resolution order differs 
   │  • Plugin directory plugins                                             │
   └─────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 4**: Plugin resolution priority. Runtime-registered plugins take highest priority, allowing tests and specialized runs to override discovered plugins.
 
 ---
 
@@ -846,6 +854,8 @@ class DiagnosticInfo:
   └─────────────────────────────────────────────────────────────────────────┘
 ```
 
+**Figure 5**: Localization policy. User-facing messages are localized; system-level content (logs, exceptions, technical terms) remains in English for consistency and issue reporting.
+
 ### 9.2 Locale Selection
 
 Locale is determined by precedence:
@@ -878,6 +888,8 @@ Locale is determined by precedence:
   │  DEFAULT_LOCALE = "en"                                                  │
   └─────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 6**: Locale selection precedence. CLI option takes highest priority, followed by environment variable, system default, and finally English as the fallback.
 
 ### 9.3 Message Catalog Format
 
