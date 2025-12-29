@@ -1,4 +1,4 @@
-# Technical Processing Overview Advanced Sensor & Optics Support
+# Technical Processing Overview — Advanced Sensor & Optics Support
 
 ## Sensor Type Presets and Fisheye Lens Correction
 
