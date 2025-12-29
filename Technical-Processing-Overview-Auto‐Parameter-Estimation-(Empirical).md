@@ -635,8 +635,8 @@ These image-based empirical approaches provide robust parameter estimation witho
 ### Internal Documents
 
 1. [[Technical Processing Overview|Technical Processing Overview]] — Main system architecture and algorithms
-2. [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF integration
-3. [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
+2. [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] — NPF Rule and EXIF metadata integration
+3. [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]] — Sensor presets and fisheye correction
 
 ### Technical Background
 
