@@ -419,7 +419,7 @@ The field of view (FOV) relationship explains why focal length affects apparent 
 
 **FOV Formula:**
 
-$$\text{Horizontal FOV} \approx 2 \times \arctan\left(\frac{\text{sensor\_width}}{2 \times f}\right)$$
+$$\text{Horizontal FOV} \approx 2 \times \arctan\left(\frac{\text{sensor}_{\text{width}}}{2 \times f}\right)$$
 
 **Focal Length Examples (35mm full-frame):**
 
@@ -435,7 +435,7 @@ $$\text{Horizontal FOV} \approx 2 \times \arctan\left(\frac{\text{sensor\_width}
 
 The focal length adjustment normalizes to a 50mm baseline:
 
-$$\text{focal\_factor} = \frac{f}{50}$$
+$$\text{focal}_{\text{factor}} = \frac{f}{50}$$
 
 | Focal Length | Factor | Effect on Threshold |
 |-------------|--------|---------------------|
