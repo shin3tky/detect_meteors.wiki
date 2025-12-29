@@ -827,7 +827,7 @@ Parameter Adjustments:
 | Sensor Override Validation | Misconfiguration warnings |
 | Fisheye Lens Correction | Equisolid projection compensation |
 
-See [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] for details.
+See [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]] for details.
 
 ### 9.2 Planned for Future Versions
 
@@ -877,8 +877,8 @@ This scientific foundation enables more accurate and reliable meteor detection a
 ### Related Documents
 
 - [[Technical Processing Overview|Technical Processing Overview]] — Complete algorithm documentation
-- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
-- [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
+- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]] — Auto-parameter estimation methodology
+- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]] — Sensor presets and fisheye correction
 
 ---
 
