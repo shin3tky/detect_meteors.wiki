@@ -6,9 +6,9 @@
 
 Version 1.6.x introduces significant architectural enhancements to support detector extensibility, ML integration, and pipeline observability. The key additions include:
 
-- **v1.6.1**: Restructured detector contract with `DetectionContext` and `DetectionResult` dataclasses, `ImageLike` type alias for multi-framework support, and schema versioning for forward-compatible evolution
-- **v1.6.4**: Output Handler lifecycle hooks (`on_detection_result`, `on_candidate_detected`) for real-time notifications and telemetry
-- **v1.6.6**: Pipeline Hook System with `HookRegistry` for centralized hook discovery and execution across the processing pipeline
+- **v1.6.1**: Restructured detector contract with ``DetectionContext`` and ``DetectionResult`` dataclasses, ``ImageLike`` type alias for multi-framework support, and schema versioning for forward-compatible evolution
+- **v1.6.4**: Output Handler lifecycle hooks (``on_detection_result``, ``on_candidate_detected``) for real-time notifications and telemetry
+- **v1.6.6**: Pipeline Hook System with ``HookRegistry`` for centralized hook discovery and execution across the processing pipeline
 
 This document explains the design rationale, compares previous and new approaches, and describes the tradeoffs considered for both the detector contract evolution and the hook architecture.
 
@@ -62,7 +62,7 @@ This design created several problems for detector authors and the framework itse
 |---------|--------|
 | **Rigid signature** | Adding a new input (e.g., EXIF metadata) requires changing all detector implementations |
 | **Unstructured output** | Tuple return forces callers to remember positional semantics; no room for optional diagnostics |
-| **numpy-only images** | ML-based detectors must convert torch.Tensor → numpy → torch.Tensor round-trip |
+| **numpy-only images** | ML-based detectors must convert ``torch.Tensor`` → ``numpy`` → ``torch.Tensor`` round-trip |
 | **No versioning** | Schema changes break all plugins simultaneously with no migration path |
 | **Flat parameters** | No namespace separation between global and detector-specific settings |
 
@@ -90,7 +90,7 @@ We evaluated several approaches for structuring detector inputs and outputs:
 | **@dataclass** | Stdlib, defaults, methods, IDE support, minimal overhead | Slightly more boilerplate than dict | **Chosen** |
 | **NamedTuple** | Immutable, lightweight | No default values in older Python, no methods | Rejected |
 
-**Rationale**: `@dataclass` provides the best balance of simplicity, extensibility, and IDE support without adding external dependencies. Plugin authors get autocomplete for all fields, and we can add methods like `to_dict()` for serialization.
+**Rationale**: ``@dataclass`` provides the best balance of simplicity, extensibility, and IDE support without adding external dependencies. Plugin authors get autocomplete for all fields, and we can add methods like ``to_dict()`` for serialization.
 
 ### 2.2 Single Context Object vs Multiple Parameters
 
@@ -104,40 +104,42 @@ def detect(self, context: DetectionContext) -> DetectionResult:
 
 **Why we chose Alternative B**:
 
-1. **Signature stability**: Adding `temporal_context` or `camera_profile` in v2.0 requires no signature change
-2. **Named access**: `context.metadata["focal_length"]` is clearer than remembering that metadata is the 5th argument
+1. **Signature stability**: Adding ``temporal_context`` or ``camera_profile`` in v2.0 requires no signature change
+2. **Named access**: ``context.metadata["focal_length"]`` is clearer than remembering that metadata is the 5th argument
 3. **Optional fields with defaults**: New fields can have defaults, so existing detectors ignore them
-4. **Testing simplicity**: Create a `DetectionContext` fixture once, reuse across tests
+4. **Testing simplicity**: Create a ``DetectionContext`` fixture once, reuse across tests
 
 ### 2.3 Why ImageLike Union Type
 
-Traditional OpenCV pipelines use `np.ndarray` exclusively. However:
+Traditional OpenCV pipelines use ``np.ndarray`` exclusively. However:
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                    ML DETECTOR DATA FLOW                        │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  Without ImageLike (v1.5.x):                                    │
-│  ┌──────────┐    ┌──────────┐    ┌──────────┐    ┌──────────┐   │
-│  │ Loader   │───▶│ numpy    │───▶│ torch    │───▶│ numpy    │   │
-│  │ (torch)  │    │ convert  │    │ inference│    │ convert  │   │
-│  └──────────┘    └──────────┘    └──────────┘    └──────────┘   │
-│                       ▲                              │          │
-│                       └──────── Wasteful copies ─────┘          │
-│                                                                 │
-│  With ImageLike (v1.6.x):                                       │
-│  ┌──────────┐    ┌──────────────────────────────┐               │
-│  │ Loader   │───▶│ torch.Tensor passed directly │               │
-│  │ (torch)  │    │ to ML detector               │               │
-│  └──────────┘    └──────────────────────────────┘               │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         ML DETECTOR DATA FLOW                               │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│  Without ImageLike (v1.5.x):                                                │
+│  ┌──────────┐    ┌──────────┐    ┌──────────┐    ┌──────────┐               │
+│  │ Loader   │───▶│ numpy    │───▶│ torch    │───▶│ numpy    │               │
+│  │ (torch)  │    │ convert  │    │ inference│    │ convert  │               │
+│  └──────────┘    └──────────┘    └──────────┘    └──────────┘               │
+│                       ▲                              │                      │
+│                       └──────── Wasteful copies ─────┘                      │
+│                                                                             │
+│  With ImageLike (v1.6.x):                                                   │
+│  ┌──────────┐    ┌──────────────────────────────┐                           │
+│  │ Loader   │───▶│ torch.Tensor passed directly │                           │
+│  │ (torch)  │    │ to ML detector               │                           │
+│  └──────────┘    └──────────────────────────────┘                           │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Design choice**: `ImageLike = Union[np.ndarray, torch.Tensor, PIL.Image.Image]`
+**Figure 1**: Data flow comparison between v1.5.x numpy-only approach and v1.6.x ``ImageLike`` approach. The new design eliminates wasteful format conversions for ML detectors.
 
-- Detectors that need numpy call `ensure_numpy()` — one-line conversion
+**Design choice**: ``ImageLike = Union[np.ndarray, torch.Tensor, PIL.Image.Image]``
+
+- Detectors that need numpy call ``ensure_numpy()`` — one-line conversion
 - ML detectors can use tensors directly without round-trip conversion
 - PIL support enables direct web/file I/O integration
 
@@ -180,39 +182,42 @@ We split detector output data into two dictionaries:
 
 | Field | Purpose | Cross-detector comparison |
 |-------|---------|---------------------------|
-| `metrics` | Standard diagnostics (timing, counts) | ✓ Yes — normalized keys |
-| `extras` | Detector-specific data (feature maps, debug info) | ✗ No — arbitrary structure |
+| ``metrics`` | Standard diagnostics (timing, counts) | ✓ Yes — normalized keys |
+| ``extras`` | Detector-specific data (feature maps, debug info) | ✗ No — arbitrary structure |
 
-**Why not a single `extra_data` dict?**
+**Why not a single ``extra_data`` dict?**
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                    BENCHMARKING SCENARIO                        │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  Single dict (rejected):                                        │
-│  ┌─────────────────────────────────────────────────────────────┐│
-│  │ extras = {                                                  ││
-│  │   "duration_ms": 12.5,        # Standard                    ││
-│  │   "num_contours": 3,          # Standard                    ││
-│  │   "yolo_confidence": 0.92,    # YOLO-specific               ││
-│  │   "hough_accumulator": [...], # Hough-specific              ││
-│  │ }                                                           ││
-│  └─────────────────────────────────────────────────────────────┘│
-│  Problem: How does benchmarking code know which keys are        │
-│  comparable across detectors?                                   │
-│                                                                 │
-│  Separated dicts (chosen):                                      │
-│  ┌─────────────────────────┐  ┌──────────────────────────────┐  │
-│  │ metrics = {             │  │ extras = {                   │  │
-│  │   "duration_ms": 12.5,  │  │   "yolo_confidence": 0.92,   │  │
-│  │   "num_contours": 3,    │  │   "hough_accumulator": [...],│  │
-│  │ }                       │  │ }                            │  │
-│  └─────────────────────────┘  └──────────────────────────────┘  │
-│  ▲ Always comparable          ▲ Detector-specific, ignored      │
-│                                 in cross-detector comparison    │
-└─────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         BENCHMARKING SCENARIO                               │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│  Single dict (rejected):                                                    │
+│  ┌─────────────────────────────────────────────────────────────────────┐    │
+│  │ extras = {                                                          │    │
+│  │   "duration_ms": 12.5,        # Standard                            │    │
+│  │   "num_contours": 3,          # Standard                            │    │
+│  │   "yolo_confidence": 0.92,    # YOLO-specific                       │    │
+│  │   "hough_accumulator": [...], # Hough-specific                      │    │
+│  │ }                                                                   │    │
+│  └─────────────────────────────────────────────────────────────────────┘    │
+│  Problem: How does benchmarking code know which keys are                    │
+│  comparable across detectors?                                               │
+│                                                                             │
+│  Separated dicts (chosen):                                                  │
+│  ┌───────────────────────────┐  ┌─────────────────────────────────────┐     │
+│  │ metrics = {               │  │ extras = {                          │     │
+│  │   "duration_ms": 12.5,    │  │   "yolo_confidence": 0.92,          │     │
+│  │   "num_contours": 3,      │  │   "hough_accumulator": [...],       │     │
+│  │ }                         │  │ }                                   │     │
+│  └───────────────────────────┘  └─────────────────────────────────────┘     │
+│  ▲ Always comparable            ▲ Detector-specific, ignored               │
+│                                   in cross-detector comparison             │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 2**: Comparison of single dict vs separated dicts approach. The separated design enables consistent cross-detector benchmarking by distinguishing standard ``metrics`` from detector-specific ``extras``.
 
 ---
 
@@ -232,11 +237,11 @@ DETECTION_CONTEXT_SCHEMA_VERSION = 1
 class DetectionContext:
     """Bundles all inputs required for meteor detection."""
     
-    current_image: ImageLike      	# Current frame (grayscale, 8-bit)
-    previous_image: ImageLike     	# Previous frame for temporal differencing
-    roi_mask: Any                 	# Region of interest mask
+    current_image: ImageLike        # Current frame (grayscale, 8-bit)
+    previous_image: ImageLike       # Previous frame for temporal differencing
+    roi_mask: Any                   # Region of interest mask
     runtime_params: Dict[str, Any]  # Namespaced parameters (see 3.3)
-    metadata: Dict[str, Any]      	# EXIF data, file info, camera profile
+    metadata: Dict[str, Any]        # EXIF data, file info, camera profile
     schema_version: int = DETECTION_CONTEXT_SCHEMA_VERSION
 ```
 
@@ -363,14 +368,14 @@ class HoughDetectorV16(BaseDetector):
 
 | Aspect | v1.5.x | v1.6.x |
 |--------|--------|--------|
-| **Signature** | 4 positional params | Single `DetectionContext` |
-| **Return type** | 5-element tuple | `DetectionResult` dataclass |
-| **Image types** | `np.ndarray` only | `ImageLike` (numpy/torch/PIL) |
-| **Parameters** | Flat dict | Namespaced `runtime_params` |
-| **Metadata access** | Not available | `context.metadata` |
-| **Diagnostics** | Not standardized | `result.metrics` |
-| **Serialization** | Manual | `result.to_dict()` |
-| **Version tracking** | None | `schema_version` field |
+| **Signature** | 4 positional params | Single ``DetectionContext`` |
+| **Return type** | 5-element tuple | ``DetectionResult`` dataclass |
+| **Image types** | ``np.ndarray`` only | ``ImageLike`` (numpy/torch/PIL) |
+| **Parameters** | Flat dict | Namespaced ``runtime_params`` |
+| **Metadata access** | Not available | ``context.metadata`` |
+| **Diagnostics** | Not standardized | ``result.metrics`` |
+| **Serialization** | Manual | ``result.to_dict()`` |
+| **Version tracking** | None | ``schema_version`` field |
 
 ---
 
@@ -378,7 +383,7 @@ class HoughDetectorV16(BaseDetector):
 
 ### 5.1 ensure_numpy Utility
 
-For detectors that need numpy arrays (e.g., OpenCV-based), a conversion utility handles all `ImageLike` variants:
+For detectors that need numpy arrays (e.g., OpenCV-based), a conversion utility handles all ``ImageLike`` variants:
 
 ```python
 # meteor_core/utils.py
@@ -405,9 +410,9 @@ def ensure_numpy(image: Any) -> np.ndarray:
 
 | Use Case | Recommended Type | Reason |
 |----------|------------------|--------|
-| OpenCV operations | `np.ndarray` | Native format for cv2 functions |
-| PyTorch inference | `torch.Tensor` | Avoid CPU-GPU transfer overhead |
-| File I/O, thumbnails | `PIL.Image` | Rich format support, lazy loading |
+| OpenCV operations | ``np.ndarray`` | Native format for cv2 functions |
+| PyTorch inference | ``torch.Tensor`` | Avoid CPU-GPU transfer overhead |
+| File I/O, thumbnails | ``PIL.Image`` | Rich format support, lazy loading |
 
 ---
 
@@ -415,50 +420,52 @@ def ensure_numpy(image: Any) -> np.ndarray:
 
 ### 6.1 Migration Path
 
-Existing code continues to work through the `detect_legacy` adapter:
+Existing code continues to work through the ``detect_legacy`` adapter:
 
 ```
-┌──────────────────────────────────────────────────────────────────┐
-│                      MIGRATION STAGES                            │
-├──────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  Stage 1: No changes required                                    │
-│  ┌─────────────────────────────────────────────────────────────┐ │
-│  │ # Existing v1.5.x call — works via detect_legacy adapter    │ │
-│  │ result = detector.detect_legacy(current, prev, mask, params)│ │
-│  │ # Warning logged, but functionally correct                  │ │
-│  └─────────────────────────────────────────────────────────────┘ │
-│                           │                                      │
-│                           ▼                                      │
-│  Stage 2: Adopt new signature (recommended)                      │
-│  ┌─────────────────────────────────────────────────────────────┐ │
-│  │ context = DetectionContext(                                 │ │
-│  │     current_image=current,                                  │ │
-│  │     previous_image=previous,                                │ │
-│  │     roi_mask=mask,                                          │ │
-│  │     runtime_params=detector.build_runtime_params(params),   │ │
-│  │     metadata={},                                            │ │
-│  │ )                                                           │ │
-│  │ result = detector.detect(context)                           │ │
-│  └─────────────────────────────────────────────────────────────┘ │
-│                           │                                      │
-│                           ▼                                      │
-│  Stage 3: Utilize full capabilities                              │
-│  ┌─────────────────────────────────────────────────────────────┐ │
-│  │ # Pass EXIF metadata for adaptive processing                │ │
-│  │ context = DetectionContext(                                 │ │
-│  │     ...,                                                    │ │
-│  │     metadata=exif_data,                                     │ │
-│  │ )                                                           │ │
-│  │ result = detector.detect(context)                           │ │
-│  │                                                             │ │
-│  │ # Use structured output                                     │ │
-│  │ log.info(f"Detected in {result.metrics['duration_ms']:.1f}ms")│
-│  │ json.dumps(result.to_dict())  # Serialize for storage       │ │
-│  └─────────────────────────────────────────────────────────────┘ │
-│                                                                  │
-└──────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           MIGRATION STAGES                                  │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│  Stage 1: No changes required                                               │
+│  ┌─────────────────────────────────────────────────────────────────────┐    │
+│  │ # Existing v1.5.x call — works via detect_legacy adapter            │    │
+│  │ result = detector.detect_legacy(current, prev, mask, params)        │    │
+│  │ # Warning logged, but functionally correct                          │    │
+│  └─────────────────────────────────────────────────────────────────────┘    │
+│                           │                                                 │
+│                           ▼                                                 │
+│  Stage 2: Adopt new signature (recommended)                                 │
+│  ┌─────────────────────────────────────────────────────────────────────┐    │
+│  │ context = DetectionContext(                                         │    │
+│  │     current_image=current,                                          │    │
+│  │     previous_image=previous,                                        │    │
+│  │     roi_mask=mask,                                                  │    │
+│  │     runtime_params=detector.build_runtime_params(params),           │    │
+│  │     metadata={},                                                    │    │
+│  │ )                                                                   │    │
+│  │ result = detector.detect(context)                                   │    │
+│  └─────────────────────────────────────────────────────────────────────┘    │
+│                           │                                                 │
+│                           ▼                                                 │
+│  Stage 3: Utilize full capabilities                                         │
+│  ┌─────────────────────────────────────────────────────────────────────┐    │
+│  │ # Pass EXIF metadata for adaptive processing                        │    │
+│  │ context = DetectionContext(                                         │    │
+│  │     ...,                                                            │    │
+│  │     metadata=exif_data,                                             │    │
+│  │ )                                                                   │    │
+│  │ result = detector.detect(context)                                   │    │
+│  │                                                                     │    │
+│  │ # Use structured output                                             │    │
+│  │ log.info(f"Detected in {result.metrics['duration_ms']:.1f}ms")      │    │
+│  │ json.dumps(result.to_dict())  # Serialize for storage               │    │
+│  └─────────────────────────────────────────────────────────────────────┘    │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 3**: Three-stage migration path from v1.5.x to v1.6.x. Each stage is backward-compatible, allowing gradual adoption of new features.
 
 ### 6.2 Helper Methods in BaseDetector
 
@@ -582,7 +589,7 @@ Before v1.6.4, extending pipeline behavior required:
 
 | Extension Need | v1.5.x Approach | Limitation |
 |----------------|-----------------|------------|
-| Real-time notifications | Subclass Output Handler, override `save_candidate` | Tight coupling, breaks when base changes |
+| Real-time notifications | Subclass Output Handler, override ``save_candidate`` | Tight coupling, breaks when base changes |
 | Progress tracking | Poll filesystem for output files | Inaccurate, high latency |
 | Telemetry collection | Wrap pipeline in external monitoring | No access to internal metrics |
 | File filtering | Pre-process file list before pipeline | Separate tool, breaks workflow |
@@ -599,7 +606,7 @@ Before v1.6.4, extending pipeline behavior required:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│                 Detection Pipeline (with Hook insertion points)              │
+│              Detection Pipeline (with Hook Insertion Points)                 │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │                                                                              │
 │  ┌──────────────┐    ┌──────────────┐    ┌──────────────────────┐            │
@@ -608,38 +615,45 @@ Before v1.6.4, extending pipeline behavior required:
 │  └──────────────┘    └──────────────┘    └──────────────────────┘            │
 │         │                  │                      │                          │
 │         │                  │                      ▼                          │
-│         │                  │          ┌──────────────────────┐               │
-│         │                  │          │ 4. Process Batches   │               │
-│         │                  │          │    (parallel/seq)    │               │
-│         │                  │          └──────────────────────┘               │
+│         │                  │          ┌──────────────────────────┐           │
+│         │                  │          │ 4. Process Batches       │           │
+│         │                  │          │    (parallel/sequential) │           │
+│         │                  │          └──────────────────────────┘           │
 │         │                  │                      │                          │
 │         │                  │                      ▼                          │
-│  ┌──────────────────────┐  │   ┌─────────────────────────────┐               │
-│  │ Hook: on_file_found  │◀─┘   │ Hook: on_image_loaded       │               │
-│  └──────────────────────┘      └─────────────────────────────┘               │
-│                                        │                                     │
-│                                        ▼                                     │
-│                               ┌────────────────┐                             │
-│                               │ Detector       │                             │
-│                               └────────────────┘                             │
-│                                        │                                     │
-│                                        ▼                                     │
-│                               ┌─────────────────────────────┐                │
-│                               │ Hook: on_detection_complete │                │
-│                               └─────────────────────────────┘                │
-│                                        │                                     │
-│                                        ▼                                     │
-│                               ┌────────────────┐                             │
-│                               │ Output Handler │                             │
-│                               └────────────────┘                             │
-│                                        │                                     │
-│                                        ▼                                     │
-│                               ┌─────────────────────────────┐                │
-│                               │ Hook: on_output_saved       │                │
-│                               └─────────────────────────────┘                │
+│  ┌──────────────────────┐  │   ┌─────────────────────────────────┐           │
+│  │ ★ Hook:              │◀─┘   │ ★ Hook: on_image_loaded         │           │
+│  │   on_file_found      │      │   Transform image/metadata      │           │
+│  │   Filter files       │      └─────────────────────────────────┘           │
+│  └──────────────────────┘                  │                                 │
+│                                            ▼                                 │
+│                                 ┌────────────────────┐                       │
+│                                 │ Detector           │                       │
+│                                 │ detect(context)    │                       │
+│                                 └────────────────────┘                       │
+│                                            │                                 │
+│                                            ▼                                 │
+│                                 ┌─────────────────────────────────┐          │
+│                                 │ ★ Hook: on_detection_complete   │          │
+│                                 │   Adjust score/candidate flag   │          │
+│                                 └─────────────────────────────────┘          │
+│                                            │                                 │
+│                                            ▼                                 │
+│                                 ┌────────────────────┐                       │
+│                                 │ Output Handler     │                       │
+│                                 │ save_candidate()   │                       │
+│                                 └────────────────────┘                       │
+│                                            │                                 │
+│                                            ▼                                 │
+│                                 ┌─────────────────────────────────┐          │
+│                                 │ ★ Hook: on_output_saved         │          │
+│                                 │   Telemetry/notifications       │          │
+│                                 └─────────────────────────────────┘          │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 4**: Hook insertion points in the detection pipeline. Each hook (★) provides an opportunity to intercept, filter, transform, or observe data without modifying the core processing sequence.
 
 ### 8.4 Two Hook Categories
 
@@ -647,19 +661,19 @@ The hook system consists of two distinct categories:
 
 | Category | Introduced | Scope | Error Behavior |
 |----------|------------|-------|----------------|
-| **Pipeline Hooks** | v1.6.6 | Pipeline-level, registered via HookRegistry | Configurable (`hook_error_mode`) |
+| **Pipeline Hooks** | v1.6.6 | Pipeline-level, registered via ``HookRegistry`` | Configurable (``hook_error_mode``) |
 | **Output Handler Hooks** | v1.6.4 | Per-handler, defined as methods | Must never raise exceptions |
 
 #### 8.4.1 Pipeline Hooks (v1.6.6)
 
-Pipeline hooks are centrally managed via `HookRegistry` and invoked at specific points during processing.
+Pipeline hooks are centrally managed via ``HookRegistry`` and invoked at specific points during processing.
 
 | Hook | Signature | Return | Description |
 |------|-----------|--------|-------------|
-| `on_file_found` | `(filepath: str) -> bool` | `True` to keep, `False` to drop | Filter files before loading |
-| `on_image_loaded` | `(context: InputContext) -> InputContext` | Updated context | Transform image/metadata after load |
-| `on_detection_complete` | `(result: DetectionResult, context: DetectionContext) -> DetectionResult` | Updated result | Adjust scoring or candidate flags |
-| `on_output_saved` | `(result: OutputResult) -> None` | None | Read-only notification after save |
+| ``on_file_found`` | ``(filepath: str) -> bool`` | ``True`` to keep, ``False`` to drop | Filter files before loading |
+| ``on_image_loaded`` | ``(context: InputContext) -> InputContext`` | Updated context | Transform image/metadata after load |
+| ``on_detection_complete`` | ``(result: DetectionResult, context: DetectionContext) -> DetectionResult`` | Updated result | Adjust scoring or candidate flags |
+| ``on_output_saved`` | ``(result: OutputResult) -> None`` | None | Read-only notification after save |
 
 #### 8.4.2 Output Handler Hooks (v1.6.4)
 
@@ -667,19 +681,19 @@ Output handlers can define lifecycle methods that receive per-frame notification
 
 | Hook | Signature | Status | Description |
 |------|-----------|--------|-------------|
-| `on_detection_result` | `(context, result, filepath) -> None` | ✅ Invoked | Per-frame inspection, logging |
-| `on_candidate_detected` | `(filename, saved, score, aspect_ratio) -> None` | ✅ Invoked | Real-time notifications |
-| `on_batch_complete` | `(processed_count, detected_count, batch_size) -> None` | ⏳ Reserved | Progress reporting |
-| `on_pipeline_complete` | `(total_processed, total_detected, elapsed_seconds) -> None` | ⏳ Reserved | Final summary |
+| ``on_detection_result`` | ``(context, result, filepath) -> None`` | ✅ Invoked | Per-frame inspection, logging |
+| ``on_candidate_detected`` | ``(filename, saved, score, aspect_ratio) -> None`` | ✅ Invoked | Real-time notifications |
+| ``on_batch_complete`` | ``(processed_count, detected_count, batch_size) -> None`` | ⏳ Reserved | Progress reporting |
+| ``on_pipeline_complete`` | ``(total_processed, total_detected, elapsed_seconds) -> None`` | ⏳ Reserved | Final summary |
 
 **Invocation order (per frame)**:
-1. `on_detection_result()` — immediately after detector returns
-2. `save_candidate()` — only if `result.is_candidate` is `True`
-3. `on_candidate_detected()` — after `save_candidate()` returns
+1. ``on_detection_result()`` — immediately after detector returns
+2. ``save_candidate()`` — only if ``result.is_candidate`` is ``True``
+3. ``on_candidate_detected()`` — after ``save_candidate()`` returns
 
 ### 8.5 HookRegistry Design
 
-The `HookRegistry` provides centralized hook discovery and management:
+The ``HookRegistry`` provides centralized hook discovery and management:
 
 ```python
 from meteor_core.hooks import HookRegistry
@@ -700,41 +714,43 @@ hook = HookRegistry.create("my_hook", {"option": "value"})
 #### Why a Centralized Registry?
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                    HOOK DISCOVERY FLOW                          │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  ┌─────────────────┐   ┌─────────────────┐   ┌───────────────┐  │
-│  │  Entry Points   │   │ Plugin Directory│   │   Runtime     │  │
-│  │ (installed pkg) │   │ (~/.detect_     │   │  Registration │  │
-│  │                 │   │  meteors/hook_  │   │               │  │
-│  │detect_meteors.  │   │  plugins/*.py)  │   │ HookRegistry. │  │
-│  │hook             │   │                 │   │ register()    │  │
-│  └────────┬────────┘   └────────┬────────┘   └───────┬───────┘  │
-│           │                     │                    │          │
-│           └──────────┬──────────┴────────────────────┘          │
-│                      │                                          │
-│                      ▼                                          │
-│           ┌─────────────────────┐                               │
-│           │    HookRegistry     │                               │
-│           │  (unified lookup)   │                               │
-│           └─────────────────────┘                               │
-│                      │                                          │
-│                      ▼                                          │
-│           ┌─────────────────────┐                               │
-│           │    Hook Execution   │                               │
-│           │  (ordered, per-     │                               │
-│           │   frame invocation) │                               │
-│           └─────────────────────┘                               │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         HOOK DISCOVERY FLOW                                 │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│  ┌───────────────────┐   ┌──────────────────┐   ┌─────────────────────┐     │
+│  │  Entry Points     │   │ Plugin Directory │   │   Runtime           │     │
+│  │  (installed pkg)  │   │ (~/.detect_      │   │   Registration      │     │
+│  │                   │   │  meteors/hook_   │   │                     │     │
+│  │ detect_meteors.   │   │  plugins/*.py)   │   │ HookRegistry.       │     │
+│  │ hook              │   │                  │   │ register()          │     │
+│  └─────────┬─────────┘   └────────┬─────────┘   └──────────┬──────────┘     │
+│            │                      │                        │                │
+│            └───────────┬──────────┴────────────────────────┘                │
+│                        │                                                    │
+│                        ▼                                                    │
+│             ┌─────────────────────┐                                         │
+│             │    HookRegistry     │                                         │
+│             │  (unified lookup)   │                                         │
+│             └─────────────────────┘                                         │
+│                        │                                                    │
+│                        ▼                                                    │
+│             ┌─────────────────────┐                                         │
+│             │    Hook Execution   │                                         │
+│             │  (ordered, per-     │                                         │
+│             │   frame invocation) │                                         │
+│             └─────────────────────┘                                         │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Multiprocessing consideration**: Runtime registration via `HookRegistry.register()` is single-process only and does not propagate to worker processes. For production usage with `num_workers > 1`, hooks must be discovered via entry points or the plugin directory.
+**Figure 5**: Hook discovery flow through three registration mechanisms. ``HookRegistry`` unifies discovery from entry points, plugin directories, and runtime registration.
+
+**Multiprocessing consideration**: Runtime registration via ``HookRegistry.register()`` is single-process only and does not propagate to worker processes. For production usage with ``num_workers > 1``, hooks must be discovered via entry points or the plugin directory.
 
 ### 8.6 Hook Configuration
 
-Hooks can be configured via `PipelineConfig.hooks`:
+Hooks can be configured via ``PipelineConfig.hooks``:
 
 ```python
 from meteor_core.schema import PipelineConfig, DetectionParams
@@ -754,43 +770,45 @@ config = PipelineConfig(
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `hooks` | `List[str \| dict] \| None` | `None` | Hook names or `{name, config}` dicts |
-| `hook_error_mode` | `str` | `"raise"` | `"warn"` logs errors, `"raise"` propagates |
+| ``hooks`` | ``List[str \| dict] \| None`` | ``None`` | Hook names or ``{name, config}`` dicts |
+| ``hook_error_mode`` | ``str`` | ``"raise"`` | ``"warn"`` logs errors, ``"raise"`` propagates |
 
 **Configuration precedence**:
-- `None` → Hooks skipped entirely
-- `[]` → Empty list, no hooks invoked
-- `["hook1", "hook2"]` → Invoke hooks in order with default configs
+- ``None`` → Hooks skipped entirely
+- ``[]`` → Empty list, no hooks invoked
+- ``["hook1", "hook2"]`` → Invoke hooks in order with default configs
 
 ### 8.7 Error Handling Strategy
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                    HOOK ERROR HANDLING                          │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  Pipeline Hooks (configurable via hook_error_mode):             │
-│  ┌─────────────────────────────────────────────────────────────┐│
-│  │ hook_error_mode="raise" (default):                          ││
-│  │   Hook exception → Pipeline stops, error propagated         ││
-│  │                                                             ││
-│  │ hook_error_mode="warn" (recommended for production):        ││
-│  │   Hook exception → Log warning, continue processing         ││
-│  └─────────────────────────────────────────────────────────────┘│
-│                                                                 │
-│  Output Handler Hooks (strict policy):                          │
-│  ┌─────────────────────────────────────────────────────────────┐│
-│  │ MUST NEVER raise exceptions — wrap in try/except:           ││
-│  │                                                             ││
-│  │ def on_candidate_detected(self, filename, saved, ...):      ││
-│  │     try:                                                    ││
-│  │         self._send_notification(filename)                   ││
-│  │     except Exception as e:                                  ││
-│  │         logger.warning(f"Notification failed: {e}")         ││
-│  └─────────────────────────────────────────────────────────────┘│
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         HOOK ERROR HANDLING                                 │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│  Pipeline Hooks (configurable via hook_error_mode):                         │
+│  ┌─────────────────────────────────────────────────────────────────────┐    │
+│  │ hook_error_mode="raise" (default):                                  │    │
+│  │   Hook exception → Pipeline stops, error propagated                 │    │
+│  │                                                                     │    │
+│  │ hook_error_mode="warn" (recommended for production):                │    │
+│  │   Hook exception → Log warning, continue processing                 │    │
+│  └─────────────────────────────────────────────────────────────────────┘    │
+│                                                                             │
+│  Output Handler Hooks (strict policy):                                      │
+│  ┌─────────────────────────────────────────────────────────────────────┐    │
+│  │ MUST NEVER raise exceptions — wrap in try/except:                   │    │
+│  │                                                                     │    │
+│  │ def on_candidate_detected(self, filename, saved, ...):              │    │
+│  │     try:                                                            │    │
+│  │         self._send_notification(filename)                           │    │
+│  │     except Exception as e:                                          │    │
+│  │         logger.warning(f"Notification failed: {e}")                 │    │
+│  └─────────────────────────────────────────────────────────────────────┘    │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 6**: Error handling policies for the two hook categories. Pipeline hooks support configurable behavior; output handler hooks require internal exception handling.
 
 ### 8.8 Hook Implementation Example
 
@@ -869,10 +887,10 @@ HookRegistry.register(TelemetryHook)
 | Decision | Rationale |
 |----------|-----------|
 | **Two hook categories** | Output handlers need per-instance hooks (Slack, file, etc.); pipeline hooks are global |
-| **HookRegistry pattern** | Consistent with LoaderRegistry/DetectorRegistry; familiar plugin pattern |
-| **Configurable error mode** | Development prefers "raise" for debugging; production prefers "warn" for resilience |
+| **HookRegistry pattern** | Consistent with ``LoaderRegistry``/``DetectorRegistry``; familiar plugin pattern |
+| **Configurable error mode** | Development prefers ``"raise"`` for debugging; production prefers ``"warn"`` for resilience |
 | **Discovery-based multiprocessing** | Entry points and plugin directories work across process boundaries; runtime registration is single-process |
-| **Return values for transform hooks** | `on_image_loaded` and `on_detection_complete` can modify data; `on_file_found` returns filter decision; `on_output_saved` is read-only |
+| **Return values for transform hooks** | ``on_image_loaded`` and ``on_detection_complete`` can modify data; ``on_file_found`` returns filter decision; ``on_output_saved`` is read-only |
 | **Dataclass configs** | Consistent with plugin architecture; IDE support, validation, defaults |
 
 ---
@@ -885,27 +903,27 @@ The v1.6.x architecture additions address fundamental limitations and prepare th
 
 | v1.5.x Problem | v1.6.x Solution |
 |----------------|-----------------|
-| Rigid 4-parameter signature | `DetectionContext` dataclass with extensible fields |
-| Tuple return with positional semantics | `DetectionResult` dataclass with named fields |
-| numpy-only image type | `ImageLike` union supporting numpy, torch, PIL |
-| No metadata access | `context.metadata` for EXIF and camera info |
-| No standard diagnostics | `result.metrics` for comparable performance data |
-| Breaking changes affect all plugins | `schema_version` enables gradual migration |
+| Rigid 4-parameter signature | ``DetectionContext`` dataclass with extensible fields |
+| Tuple return with positional semantics | ``DetectionResult`` dataclass with named fields |
+| numpy-only image type | ``ImageLike`` union supporting numpy, torch, PIL |
+| No metadata access | ``context.metadata`` for EXIF and camera info |
+| No standard diagnostics | ``result.metrics`` for comparable performance data |
+| Breaking changes affect all plugins | ``schema_version`` enables gradual migration |
 
 ### Hook System (v1.6.4 / v1.6.6)
 
 | Need | Solution |
 |------|----------|
-| Real-time notifications | `on_candidate_detected` output handler hook |
-| Per-frame inspection | `on_detection_result` with serialized context |
-| File filtering | `on_file_found` pipeline hook |
-| Image preprocessing | `on_image_loaded` pipeline hook |
-| Score adjustment | `on_detection_complete` pipeline hook |
-| Output telemetry | `on_output_saved` pipeline hook |
-| Centralized management | `HookRegistry` with discovery and configuration |
+| Real-time notifications | ``on_candidate_detected`` output handler hook |
+| Per-frame inspection | ``on_detection_result`` with serialized context |
+| File filtering | ``on_file_found`` pipeline hook |
+| Image preprocessing | ``on_image_loaded`` pipeline hook |
+| Score adjustment | ``on_detection_complete`` pipeline hook |
+| Output telemetry | ``on_output_saved`` pipeline hook |
+| Centralized management | ``HookRegistry`` with discovery and configuration |
 | Multiprocessing support | Entry point and plugin directory discovery |
 
-These changes prepare the architecture for ML-based detectors and production deployments while maintaining full backward compatibility. Existing v1.5.x detector code continues to work through the `detect_legacy` adapter.
+These changes prepare the architecture for ML-based detectors and production deployments while maintaining full backward compatibility. Existing v1.5.x detector code continues to work through the ``detect_legacy`` adapter.
 
 ---
 
@@ -921,10 +939,10 @@ These changes prepare the architecture for ML-based detectors and production dep
 ### Hook System References (from PLUGIN_AUTHOR_GUIDE)
 
 - Section 1.5: Hook Discovery (Pipeline)
-- Section 1.6: File Discovery Hook (`on_file_found`)
-- Section 1.7: Image Load Hook (`on_image_loaded`)
-- Section 1.8: Detection Result Hook (`on_detection_complete`)
-- Section 1.9: Output Saved Hook (`on_output_saved`)
+- Section 1.6: File Discovery Hook (``on_file_found``)
+- Section 1.7: Image Load Hook (``on_image_loaded``)
+- Section 1.8: Detection Result Hook (``on_detection_complete``)
+- Section 1.9: Output Saved Hook (``on_output_saved``)
 
 ### External References
 
@@ -937,8 +955,8 @@ These changes prepare the architecture for ML-based detectors and production dep
 
 | Field | Value |
 |-------|-------|
-| Document Version | 1.1 |
-| Last Updated | 2025-12-27 |
+| Document Version | 1.2 |
+| Last Updated | 2025-12-29 |
 | Software Version | 1.6.6 |
 | Predecessor | [[Technical Processing Overview v1.5 Architecture Additions]] |
 
@@ -948,3 +966,4 @@ These changes prepare the architecture for ML-based detectors and production dep
 |---------|------|---------|
 | 1.0 | 2025-12-22 | Initial release (Detector contract evolution, v1.6.1) |
 | 1.1 | 2025-12-27 | Added Hook System architecture (v1.6.4/v1.6.6) |
+| 1.2 | 2025-12-29 | Notation standardization, figure captions, backtick consistency |
