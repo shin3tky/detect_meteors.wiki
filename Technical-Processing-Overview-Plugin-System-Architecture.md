@@ -1,4 +1,4 @@
-# Technical Processing Overview - v1.5 Architecture Additions
+# Technical Processing Overview Plugin System Architecture
 
 ## Plugin Architecture and Internationalization
 
