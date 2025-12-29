@@ -927,5 +927,5 @@ These enhancements significantly improve usability while extending support to sp
 | Document Version | 3.0 |
 | Last Updated | 2025-12-29 |
 | Software Version | 1.6.6 |
-| Predecessor | [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] |
-| Successor | [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]] |
+| Predecessor | [[Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] |
+| Successor | [[Technical Processing Overview Plugin System Architecture]] |
