@@ -1,4 +1,4 @@
-# Technical Processing Overview — Auto-Parameter Estimation (Empirical)
+# Technical Processing Overview: Auto-Parameter Estimation (Empirical)
 
 ## Auto-Parameter Estimation Extensions
 
