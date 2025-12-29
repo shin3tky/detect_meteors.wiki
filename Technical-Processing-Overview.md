@@ -24,16 +24,16 @@ This overview covers the **image processing algorithms** for meteor detection, f
 
 The following documents provide detailed explanations of the image processing algorithms and physics-based parameter optimization:
 
-- **v1.3 Additions**: Auto-parameter estimation (diff_threshold, min_area, min_line_score)
-- **v1.4 Additions**: NPF Rule integration and EXIF metadata extraction
-- **v1.5 Additions**: Sensor presets, medium format support, fisheye lens correction
+- **Auto‐Parameter Estimation (Empirical)**: Auto-parameter estimation (diff_threshold, min_area, min_line_score)
+- **Physics‐Based Optimization (NPF Rule)**: NPF Rule integration and EXIF metadata extraction
+- **Advanced Sensor & Optics Support**: Sensor presets, medium format support, fisheye lens correction
 
 **Supplementary Documents — Software Architecture**:
 
 Technical architecture topics (plugin system, internationalization, development toolchain) are documented separately:
 
-- **v1.5 Architecture Additions**: Plugin architecture, ABC migration, and internationalization (i18n)
-- **v1.6 Architecture Additions**: Pipeline hook system, development toolchain modernization
+- **Plugin System Architecture**: Plugin architecture, ABC migration, and internationalization (i18n)
+- **Hook System Architecture**: Pipeline hook system, development toolchain modernization
 
 **Note regarding the Image Processing Additions (v1.3/v1.4/v1.5)**: These sections are deliberately detailed to serve as both a historical record of the algorithm's evolution and a tutorial for contributors. They explain not just how the code works, but why specific architectural decisions were made, evolving from statistical estimation to physics-based optimization.
 
