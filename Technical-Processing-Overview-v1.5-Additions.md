@@ -4,7 +4,7 @@
 
 ### Abstract
 
-Version 1.5.x introduced significant improvements in camera configuration and specialized optics handling. This document describes the unified sensor type preset system (v1.5.0), medium format support with sub-1.0 crop factors (v1.5.1), sensor override validation (v1.5.2), and fisheye lens correction using equisolid angle projection (v1.5.3). These enhancements reduce configuration complexity while extending support to professional medium format cameras and specialized wide-angle optics.
+Version 1.5 introduced significant improvements in camera configuration and specialized optics handling. This document describes the unified sensor type preset system, medium format support with sub-1.0 crop factors, sensor override validation, and fisheye lens correction using equisolid angle projection. These enhancements reduce configuration complexity while extending support to professional medium format cameras and specialized wide-angle optics.
 
 For the complete system architecture, see [[Technical Processing Overview|Technical Processing Overview]].
 
@@ -14,22 +14,22 @@ For the complete system architecture, see [[Technical Processing Overview|Techni
 
 ### 1.1 Evolution from v1.4
 
-Version 1.4.1 established physics-based parameter optimization through NPF Rule integration. However, accurate NPF calculation still required users to specify multiple sensor parameters manually. Version 1.5.x addresses this through unified presets and specialized optics support.
+Version 1.4 established physics-based parameter optimization through NPF Rule integration. However, accurate NPF calculation still required users to specify multiple sensor parameters manually. Version 1.5 addresses this through unified presets and specialized optics support.
 
-### 1.2 Version History
+### 1.2 Feature Overview
 
-| Version | Feature | Impact |
-|---------|---------|--------|
-| v1.5.0 | Sensor Type Presets | Single-parameter camera configuration |
-| v1.5.1 | Medium Format Support | Crop factors < 1.0 for large sensors |
-| v1.5.2 | Override Validation | Misconfiguration detection and warnings |
-| v1.5.3 | Fisheye Correction | Position-dependent focal length compensation |
+| Feature | Impact |
+|---------|--------|
+| Sensor Type Presets | Single-parameter camera configuration |
+| Medium Format Support | Crop factors < 1.0 for large sensors |
+| Override Validation | Misconfiguration detection and warnings |
+| Fisheye Correction | Position-dependent focal length compensation |
 
 ### 1.3 System Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                  SENSOR CONFIGURATION SYSTEM (v1.5.x)                       │
+│                         SENSOR CONFIGURATION SYSTEM                         │
 └─────────────────────────────────────────────────────────────────────────────┘
 
                           ┌─────────────────────────┐
@@ -38,7 +38,7 @@ Version 1.4.1 established physics-based parameter optimization through NPF Rule 
                                        │
                                        ▼
   ┌────────────────────────────────────────────────────────────────────────┐
-  │                      SENSOR PRESET LOOKUP (v1.5.0)                     │
+  │                         SENSOR PRESET LOOKUP                           │
   │  ┌─────────────────────────────────────────────────────────────────┐   │
   │  │  SENSOR_PRESETS = {                                             │   │
   │  │    "1INCH":     { crop: 2.7,  width: 13.2mm, pitch: 2.4μm }     │   │
@@ -47,7 +47,7 @@ Version 1.4.1 established physics-based parameter optimization through NPF Rule 
   │  │    "APS-C_CANON":{ crop: 1.6, width: 22.3mm, pitch: 4.1μm }     │   │
   │  │    "APS-H":     { crop: 1.3,  width: 27.9mm, pitch: 5.7μm }     │   │
   │  │    "FF":        { crop: 1.0,  width: 36.0mm, pitch: 4.3μm }     │   │
-  │  │    "MF44X33":   { crop: 0.79, width: 43.8mm, pitch: 3.76μm }    │◀──┼─ v1.5.1
+  │  │    "MF44X33":   { crop: 0.79, width: 43.8mm, pitch: 3.76μm }    │◀──┼─ Medium Format
   │  │    "MF54X40":   { crop: 0.64, width: 53.4mm, pitch: 4.6μm }     │   │
   │  │  }                                                              │   │
   │  └─────────────────────────────────────────────────────────────────┘   │
@@ -58,7 +58,7 @@ Version 1.4.1 established physics-based parameter optimization through NPF Rule 
            ▼                         ▼                         ▼
   ┌─────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
   │ CLI Overrides   │    │ Override Validation │    │ Fisheye Correction  │
-  │ (Priority 1)    │    │ (v1.5.2)            │    │ (v1.5.3)            │
+  │ (Priority 1)    │    │                     │    │                     │
   ├─────────────────┤    ├─────────────────────┤    ├─────────────────────┤
   │ --sensor-width  │    │ sensor_width: ±30%  │    │ --fisheye flag      │
   │ --pixel-pitch   │    │ pixel_pitch: ±50%   │    │                     │
@@ -79,14 +79,14 @@ Version 1.4.1 established physics-based parameter optimization through NPF Rule 
 
 ---
 
-## 2. Sensor Type Preset System (v1.5.0)
+## 2. Sensor Type Preset System
 
 ### 2.1 Problem Statement
 
-Prior to v1.5.0, accurate NPF calculation required specifying multiple parameters:
+Prior to v1.5, accurate NPF calculation required specifying multiple parameters:
 
 ```bash
-# v1.4.x: Error-prone multi-parameter configuration
+# v1.4: Error-prone multi-parameter configuration
 python detect_meteors_cli.py --auto-params \
   --sensor-width 17.3 \
   --focal-factor 2.0 \
@@ -102,7 +102,7 @@ This approach had several drawbacks:
 ### 2.2 Solution: Unified Presets
 
 ```bash
-# v1.5.0+: Single parameter replaces all sensor configuration
+# Single parameter replaces all sensor configuration
 python detect_meteors_cli.py --auto-params --sensor-type MFT
 ```
 
@@ -146,7 +146,7 @@ SENSOR_PRESETS = {
         "pixel_pitch": 4.3,
         "description": "Full Frame 35mm"
     },
-    # v1.5.1 additions (medium format)
+    # Medium format additions
     "MF44X33": {
         "focal_factor": 0.79,
         "sensor_width": 43.8,
@@ -214,7 +214,7 @@ def get_sensor_preset(sensor_type: str) -> Optional[Dict]:
 │  ┌─────────────────────────────────────────────────────────────────────┐   │
 │  │ PRIORITY 3: System Defaults (Lowest)                                │   │
 │  │   • Used when no preset or CLI args specified                       │   │
-│  │   • Falls back to v1.3.1 image-based estimation                     │   │
+│  │   • Falls back to v1.3 image-based estimation                       │   │
 │  └─────────────────────────────────────────────────────────────────────┘   │
 │                                                                            │
 └────────────────────────────────────────────────────────────────────────────┘
@@ -251,7 +251,7 @@ Available Sensor Types:
 
 ---
 
-## 3. Medium Format Support (v1.5.1)
+## 3. Medium Format Support
 
 ### 3.1 Technical Challenge
 
@@ -264,19 +264,15 @@ Medium format sensors are **larger** than the 35mm full-frame reference, resulti
 
 **Crop Factor Calculation:**
 
+$$\text{Crop Factor} = \frac{d_{35mm}}{d_{sensor}}$$
+
+where:
+- $d_{35mm} = \sqrt{36^2 + 24^2} = 43.27\text{mm}$ (35mm diagonal)
+- $d_{sensor}$ = sensor diagonal
+
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                        CROP FACTOR FORMULA                                  │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│                           d_35mm                                            │
-│  Crop Factor  =  ─────────────────                                          │
-│                          d_sensor                                           │
-│                                                                             │
-│  Where:                                                                     │
-│    d_35mm = √(36² + 24²) = 43.27mm  (35mm diagonal)                         │
-│    d_sensor = sensor diagonal                                               │
-│                                                                             │
+│                        CROP FACTOR COMPARISON                               │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
 │   Sensor Format     Dimensions      Diagonal     Crop Factor                │
@@ -292,21 +288,17 @@ Medium format sensors are **larger** than the 35mm full-frame reference, resulti
 
 For medium format (crop factor < 1.0):
 
-```
-f_35mm_equivalent = f_actual × crop_factor
-```
+$$f_{35mm} = f_{actual} \times \text{crop factor}$$
 
 **Examples:**
-- 80mm on MF44X33: 80 × 0.79 = 63.2mm equivalent
-- 80mm on MF54X40: 80 × 0.64 = 51.2mm equivalent
+- 80mm on MF44X33: $80 \times 0.79 = 63.2\text{mm}$ equivalent
+- 80mm on MF54X40: $80 \times 0.64 = 51.2\text{mm}$ equivalent
 
 ### 3.4 NPF Rule with Medium Format
 
 The NPF formula remains unchanged, but the 35mm equivalent focal length is lower:
 
-```
-t_npf = (35 × N + 30 × p) / f_35mm
-```
+$$t_{npf} = \frac{35N + 30p}{f_{35mm}}$$
 
 **Real-World Example: Fujifilm GFX 100S with 80mm f/1.7**
 
@@ -331,7 +323,7 @@ Result:
 
 ---
 
-## 4. Sensor Override Validation (v1.5.2)
+## 4. Sensor Override Validation
 
 ### 4.1 Purpose
 
@@ -442,7 +434,7 @@ def validate_sensor_overrides(args, preset: Dict) -> List[str]:
 
 ---
 
-## 5. Fisheye Lens Correction (v1.5.3)
+## 5. Fisheye Lens Correction
 
 ### 5.1 The Fisheye Problem
 
@@ -484,37 +476,27 @@ Without correction, NPF calculations based on nominal focal length are:
 
 The **equisolid angle projection** is the most common fisheye projection model. It preserves area relationships:
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    EQUISOLID ANGLE PROJECTION                               │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│  Projection Formula:                                                        │
-│                                                                             │
-│        r = 2f × sin(θ/2)                                                    │
-│                                                                             │
-│  Where:                                                                     │
-│    r = distance from image center (normalized: 0 at center, 1 at edge)      │
-│    f = nominal focal length                                                 │
-│    θ = angle from optical axis (0° at center, 90° at edge for 180° FOV)     │
-│                                                                             │
-│  Magnification (derivative):                                                │
-│                                                                             │
-│        dr/dθ = f × cos(θ/2)                                                 │
-│                                                                             │
-│  At center (θ = 0°):   dr/dθ = f × 1.0 = f        (nominal magnification)   │
-│  At edge (θ = 90°):    dr/dθ = f × 0.707 ≈ 0.707f (reduced magnification)   │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+**Projection Formula:**
+
+$$r = 2f \cdot \sin\left(\frac{\theta}{2}\right)$$
+
+where:
+- $r$ = distance from image center (normalized: 0 at center, 1 at edge)
+- $f$ = nominal focal length
+- $\theta$ = angle from optical axis (0° at center, 90° at edge for 180° FOV)
+
+**Magnification (derivative):**
+
+$$\frac{dr}{d\theta} = f \cdot \cos\left(\frac{\theta}{2}\right)$$
+
+- At center ($\theta = 0°$): $dr/d\theta = f \times 1.0 = f$ (nominal magnification)
+- At edge ($\theta = 90°$): $dr/d\theta = f \times 0.707 \approx 0.707f$ (reduced magnification)
 
 ### 5.3 Effective Focal Length
 
 The effective focal length at any image position:
 
-```
-f_eff(r) = f_nominal × cos(θ/2)
-```
+$$f_{eff}(r) = f_{nominal} \times \cos\left(\frac{\theta}{2}\right)$$
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -595,14 +577,11 @@ def calculate_fisheye_edge_focal_length(
 
 Stars at image edges produce **longer trails** due to lower effective magnification:
 
-```
-Trail Ratio(r) = f_nominal / f_eff(r) = 1 / cos(θ/2)
-```
+$$\text{Trail Ratio}(r) = \frac{f_{nominal}}{f_{eff}(r)} = \frac{1}{\cos(\theta/2)}$$
 
-At the edge (θ = 90°):
-```
-Trail Ratio_edge = 1 / cos(45°) = √2 ≈ 1.414
-```
+At the edge ($\theta = 90°$):
+
+$$\text{Trail Ratio}_{edge} = \frac{1}{\cos(45°)} = \sqrt{2} \approx 1.414$$
 
 ```python
 def calculate_fisheye_trail_length_ratio(
@@ -632,7 +611,7 @@ def calculate_fisheye_trail_length_ratio(
 
 ### 5.6 NPF Metrics Integration
 
-When `--fisheye` is enabled, NPF calculations use edge (worst-case) values:
+When ``--fisheye`` is enabled, NPF calculations use edge (worst-case) values:
 
 ```python
 def calculate_npf_metrics(
@@ -682,7 +661,7 @@ def calculate_npf_metrics(
 
 **Equipment**: OM-D E-M1 Mark II + M.ZUIKO 8mm F1.8 Fisheye PRO
 
-| Metric | Without `--fisheye` | With `--fisheye` |
+| Metric | Without ``--fisheye`` | With ``--fisheye`` |
 |--------|---------------------|------------------|
 | Focal length used | 16.0mm | 11.3mm (edge) |
 | NPF recommended | 10.9s | 15.4s |
@@ -743,9 +722,9 @@ DEFAULT_FISHEYE_MODEL = "EQUISOLID"
 
 | Projection | Formula | Edge Factor | Typical Use Case |
 |------------|---------|-------------|------------------|
-| Equisolid | r = 2f×sin(θ/2) | 0.707 | Most fisheye lenses |
-| Equidistant | r = f×θ | 0.637 | Scientific/mapping |
-| Stereographic | r = 2f×tan(θ/2) | 0.5 | Low distortion preference |
+| Equisolid | $r = 2f \sin(\theta/2)$ | 0.707 | Most fisheye lenses |
+| Equidistant | $r = f \theta$ | 0.637 | Scientific/mapping |
+| Stereographic | $r = 2f \tan(\theta/2)$ | 0.5 | Low distortion preference |
 
 ### 6.3 Future Enhancement Path
 
@@ -757,13 +736,13 @@ DEFAULT_FISHEYE_MODEL = "EQUISOLID"
 
 ## 7. CLI Integration
 
-### 7.1 New Options (v1.5.x)
+### 7.1 New Options
 
-| Option | Version | Description |
-|--------|---------|-------------|
-| `--sensor-type TYPE` | v1.5.0 | Select sensor preset |
-| `--list-sensor-types` | v1.5.0 | Display available presets |
-| `--fisheye` | v1.5.3 | Enable fisheye correction |
+| Option | Description |
+|--------|-------------|
+| ``--sensor-type TYPE`` | Select sensor preset |
+| ``--list-sensor-types`` | Display available presets |
+| ``--fisheye`` | Enable fisheye correction |
 
 ### 7.2 Usage Examples
 
@@ -813,9 +792,9 @@ python detect_meteors_cli.py --<TAB>
 
 | File | Tests | Coverage Area |
 |------|-------|---------------|
-| `test_sensor_presets_v1x.py` | 42 | Preset values, application, legacy compatibility |
-| `test_sensor_validation_v1x.py` | 23 | Override validation, threshold calculations |
-| `test_fisheye_v1x.py` | 27 | Focal length, trail ratio, NPF integration |
+| ``test_sensor_presets_v1x.py`` | 42 | Preset values, application, legacy compatibility |
+| ``test_sensor_validation_v1x.py`` | 23 | Override validation, threshold calculations |
+| ``test_fisheye_v1x.py`` | 27 | Focal length, trail ratio, NPF integration |
 
 ### 8.2 Test Categories
 
@@ -825,7 +804,7 @@ python detect_meteors_cli.py --<TAB>
 - Case-insensitive lookup
 - Alias resolution
 - Override priority
-- Legacy compatibility (CROP_FACTORS, DEFAULT_SENSOR_WIDTHS)
+- Legacy compatibility (``CROP_FACTORS``, ``DEFAULT_SENSOR_WIDTHS``)
 
 **Sensor Validation (23 tests):**
 - Warning threshold calculations
@@ -843,7 +822,7 @@ python detect_meteors_cli.py --<TAB>
 
 ### 8.3 Total Test Count
 
-**v1.5.13**: 228 tests (previously 136 in v1.4.x)
+228 tests (previously 136 in v1.4)
 
 ---
 
@@ -851,14 +830,14 @@ python detect_meteors_cli.py --<TAB>
 
 ### 9.1 API Compatibility
 
-All v1.5.x changes are **fully backward compatible**:
+All v1.5 changes are **fully backward compatible**:
 
-| Feature | v1.4.x Command | v1.5.x Status |
-|---------|----------------|---------------|
-| Manual sensor width | `--sensor-width 17.3` | ✅ Works unchanged |
-| Manual pixel pitch | `--pixel-pitch 3.3` | ✅ Works unchanged |
-| Focal factor | `--focal-factor MFT` | ✅ Works unchanged |
-| Auto params | `--auto-params` | ✅ Works unchanged |
+| Feature | v1.4 Command | v1.5 Status |
+|---------|--------------|-------------|
+| Manual sensor width | ``--sensor-width 17.3`` | ✅ Works unchanged |
+| Manual pixel pitch | ``--pixel-pitch 3.3`` | ✅ Works unchanged |
+| Focal factor | ``--focal-factor MFT`` | ✅ Works unchanged |
+| Auto params | ``--auto-params`` | ✅ Works unchanged |
 
 ### 9.2 Legacy Dictionary Compatibility
 
@@ -884,10 +863,10 @@ DEFAULT_SENSOR_WIDTHS = {
 **Optional upgrade (recommended):**
 
 ```bash
-# v1.4.x style (still works)
+# v1.4 style (still works)
 python detect_meteors_cli.py --auto-params --sensor-width 17.3 --focal-factor MFT
 
-# v1.5.x style (simpler, recommended)
+# v1.5 style (simpler, recommended)
 python detect_meteors_cli.py --auto-params --sensor-type MFT
 ```
 
@@ -895,15 +874,15 @@ python detect_meteors_cli.py --auto-params --sensor-type MFT
 
 ## 10. Summary
 
-Version 1.5.x introduced four major enhancements:
+Version 1.5 introduced four major enhancements:
 
-1. **Sensor Type Presets (v1.5.0)**: Unified camera configuration through single `--sensor-type` parameter, eliminating error-prone multi-parameter specification
+1. **Sensor Type Presets**: Unified camera configuration through single ``--sensor-type`` parameter, eliminating error-prone multi-parameter specification
 
-2. **Medium Format Support (v1.5.1)**: Extended support to professional medium format cameras with crop factors < 1.0 (MF44X33, MF54X40)
+2. **Medium Format Support**: Extended support to professional medium format cameras with crop factors < 1.0 (MF44X33, MF54X40)
 
-3. **Sensor Override Validation (v1.5.2)**: Automatic detection of potential misconfiguration with threshold-based warnings (±30% for sensor width, ±50% for pixel pitch)
+3. **Sensor Override Validation**: Automatic detection of potential misconfiguration with threshold-based warnings (±30% for sensor width, ±50% for pixel pitch)
 
-4. **Fisheye Lens Correction (v1.5.3)**: Position-dependent focal length compensation using equisolid angle projection, ensuring accurate NPF calculations across the entire image including edges
+4. **Fisheye Lens Correction**: Position-dependent focal length compensation using equisolid angle projection, ensuring accurate NPF calculations across the entire image including edges
 
 These enhancements significantly improve usability while extending support to specialized professional equipment.
 
@@ -919,7 +898,7 @@ These enhancements significantly improve usability while extending support to sp
 
 ### Equisolid Angle Projection
 
-3. Equisolid Angle Projection Formula: r = 2f × sin(θ/2)
+3. Equisolid Angle Projection Formula: $r = 2f \cdot \sin(\theta/2)$
    - Equal-area property preserves relative brightness
    - Most common projection for consumer fisheye lenses
 
@@ -931,9 +910,9 @@ These enhancements significantly improve usability while extending support to sp
 
 ### Related Documents
 
-- [[Technical Processing Overview|Technical Processing Overview]] - Complete algorithm documentation
-- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] - Auto-parameter estimation methodology
-- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] - NPF Rule and EXIF metadata integration
+- [[Technical Processing Overview|Technical Processing Overview]] — Complete algorithm documentation
+- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
+- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
 
 ---
 
@@ -941,8 +920,8 @@ These enhancements significantly improve usability while extending support to sp
 
 | Field | Value |
 |-------|-------|
-| Document Version | 2.0 |
-| Last Updated | 2025-12-20 |
-| Software Version | 1.5.13 |
+| Document Version | 3.0 |
+| Last Updated | 2025-12-29 |
+| Software Version | 1.6.6 |
 | Predecessor | [[Technical Processing Overview v1.4 Additions]] |
 | Successor | [[Technical Processing Overview v1.5 Architecture Additions]] |
