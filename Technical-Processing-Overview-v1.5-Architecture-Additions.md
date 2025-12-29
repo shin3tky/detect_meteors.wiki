@@ -91,7 +91,7 @@ The plugin architecture addresses several key requirements:
 | Goal | Description | Implementation |
 |------|-------------|----------------|
 | **Extensibility** | Support third-party plugins | Abstract Base Classes + Registry |
-| **Modularity** | Separate concerns cleanly | inputs/, detectors/, outputs/ packages |
+| **Modularity** | Separate concerns cleanly | `inputs/`, `detectors/`, `outputs/` packages |
 | **Discoverability** | Automatic plugin loading | Entry points + directory scanning |
 | **Type Safety** | Compile-time type checking | Generic types + TypedDict |
 | **Backward Compatibility** | Preserve existing behavior | Default implementations |
@@ -100,7 +100,7 @@ The plugin architecture addresses several key requirements:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                         PLUGIN CATEGORY OVERVIEW                            │
+│                          PLUGIN CATEGORY OVERVIEW                           │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   ┌─────────────────────────────────────────────────────────────────────────┐
@@ -158,7 +158,7 @@ During the discovery phase (`Registry.discover()`), plugins are loaded in this o
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                         PLUGIN DISCOVERY ORDER                              │
+│                          PLUGIN DISCOVERY ORDER                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   PHASE 1: Built-in Plugins
@@ -198,7 +198,7 @@ During the discovery phase (`Registry.discover()`), plugins are loaded in this o
   │                                                                         │
   │  • For local/user plugins                                               │
   │  • No package installation required                                     │
-  │  • Classes with plugin_name auto-registered (no manual register() call) │
+  │  • Classes with `plugin_name` auto-registered (no manual register())    │
   └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -208,7 +208,7 @@ When looking up a plugin via `Registry.get(name)`, the resolution order differs 
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                       PLUGIN RESOLUTION PRIORITY                            │
+│                        PLUGIN RESOLUTION PRIORITY                           │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   PRIORITY 1: Runtime Registration (Highest)
@@ -568,7 +568,7 @@ class ExifMetadata(TypedDict, total=False):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                    PROTOCOL → ABC MIGRATION COMPARISON                      │
+│                     PROTOCOL → ABC MIGRATION COMPARISON                     │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   Protocol-based (v1.5.6-v1.5.9)          ABC-based (v1.5.10+)
@@ -589,7 +589,7 @@ class ExifMetadata(TypedDict, total=False):
 
 | Aspect | Protocol | ABC (Current) |
 |--------|----------|---------------|
-| Runtime validation | ❌ No | ✅ isinstance() works |
+| Runtime validation | ❌ No | ✅ `isinstance()` works |
 | IDE support | ⚠️ Limited | ✅ Full autocomplete |
 | Error messages | ⚠️ Cryptic | ✅ Clear inheritance errors |
 | Default implementations | ❌ No | ✅ Shared methods |
@@ -655,7 +655,7 @@ The registry automatically coerces configuration to the plugin's expected type:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                      CONFIG COERCION FLOW                                   │
+│                          CONFIG COERCION FLOW                               │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   Input Config                    Plugin ConfigType              Result
@@ -688,7 +688,7 @@ The registry automatically coerces configuration to the plugin's expected type:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                        EXCEPTION HIERARCHY                                  │
+│                           EXCEPTION HIERARCHY                               │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   MeteorError (Base)
@@ -825,7 +825,7 @@ class DiagnosticInfo:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                       LOCALIZATION POLICY                                   │
+│                           LOCALIZATION POLICY                               │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   ┌─────────────────────────────────────────────────────────────────────────┐
@@ -852,7 +852,7 @@ Locale is determined by precedence:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                      LOCALE SELECTION PRECEDENCE                            │
+│                       LOCALE SELECTION PRECEDENCE                           │
 └─────────────────────────────────────────────────────────────────────────────┘
 
   Priority 1: CLI Option
@@ -992,10 +992,10 @@ These enhancements establish a solid foundation for the v2.0 stable release, ena
 
 ### Related Documents
 
-- [[Technical Processing Overview|Technical Processing Overview]] - Main system architecture and algorithms
-- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] - Auto-parameter estimation methodology
-- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] - NPF Rule and EXIF metadata integration
-- [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] - Sensor presets and fisheye correction
+- [[Technical Processing Overview|Technical Processing Overview]] — Main system architecture and algorithms
+- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
+- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
+- [[Technical Processing Overview v1.5 Additions|Technical Processing Overview v1.5 Additions]] — Sensor presets and fisheye correction
 
 ---
 
@@ -1003,8 +1003,8 @@ These enhancements establish a solid foundation for the v2.0 stable release, ena
 
 | Field | Value |
 |-------|-------|
-| Document Version | 1.0 |
-| Last Updated | 2025-12-20 |
+| Document Version | 1.1 |
+| Last Updated | 2025-12-29 |
 | Software Version | 1.5.13 |
 | Predecessor | [[Technical Processing Overview v1.5 Additions]] |
 | Successor | [[Technical Processing Overview v1.6 Architecture Additions]] |
