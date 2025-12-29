@@ -8,7 +8,7 @@
 
 ## ⚙️ Technical walkthrough
 
-- [[Technical Processing Summary|Technical Processing Summary]]
+- [[System Architecture & Philosophy|System Architecture & Philosophy]]
 - [[Technical Processing Overview|Technical Processing Overview]] — Complete algorithm documentation
     - [[v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
     - [[v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
