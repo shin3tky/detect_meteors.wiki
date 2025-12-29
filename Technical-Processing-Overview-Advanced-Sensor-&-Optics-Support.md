@@ -915,8 +915,8 @@ These enhancements significantly improve usability while extending support to sp
 ### Related Documents
 
 - [[Technical Processing Overview|Technical Processing Overview]] — Complete algorithm documentation
-- [[Technical Processing Overview v1.3 Additions|Technical Processing Overview v1.3 Additions]] — Auto-parameter estimation methodology
-- [[Technical Processing Overview v1.4 Additions|Technical Processing Overview v1.4 Additions]] — NPF Rule and EXIF metadata integration
+- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]] — Auto-parameter estimation methodology
+- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] — NPF Rule and EXIF metadata integration
 
 ---
 
@@ -927,5 +927,5 @@ These enhancements significantly improve usability while extending support to sp
 | Document Version | 3.0 |
 | Last Updated | 2025-12-29 |
 | Software Version | 1.6.6 |
-| Predecessor | [[Technical Processing Overview v1.4 Additions]] |
-| Successor | [[Technical Processing Overview v1.5 Architecture Additions]] |
+| Predecessor | [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] |
+| Successor | [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]] |
