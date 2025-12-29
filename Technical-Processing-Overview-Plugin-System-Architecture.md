@@ -1,4 +1,4 @@
-# Technical Processing Overview Plugin System Architecture
+# Technical Processing Overview — Plugin System Architecture
 
 ## Plugin Architecture and Internationalization
 
