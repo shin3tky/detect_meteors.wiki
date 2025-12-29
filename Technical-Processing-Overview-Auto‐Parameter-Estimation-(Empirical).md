@@ -1,4 +1,4 @@
-# Technical Processing Overview - v1.3 Additions
+# Technical Processing Overview Auto-Parameter Estimation (Empirical)
 
 ## Auto-Parameter Estimation Extensions
 
