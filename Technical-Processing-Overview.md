@@ -163,10 +163,10 @@ The detection algorithm follows a sequential multi-stage pipeline, where each st
  └──────────────────────────────────┬───────────────────────────────────────┘
                                     │
                                     ▼
- ┌─────────────────────┐
- │  Meteor Candidates  │
- │  (for human review) │
- └─────────────────────┘
+                        ┌─────────────────────┐
+                        │  Meteor Candidates  │
+                        │  (for human review) │
+                        └─────────────────────┘
 ```
 
 **Figure 1**: Processing pipeline with eight stages. Each stage progressively refines candidate detection, from RAW loading through temporal differencing to geometric classification.
