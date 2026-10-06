@@ -158,7 +158,7 @@ Contours below 2 or above 100 pixels² are omitted from size statistics. This su
 #### 2.4.3 75 th Percentile × 2.0 Formula
 
 $$
-A_{min}=\operatorname{clip}(\max(\lfloor 2P_{75}\rfloor,10),8,50).
+A_{min}=\mathrm{clip}(\max(\lfloor 2P_{75}\rfloor,10),8,50).
 $$
 
 P75 represents the larger portion of selected contours; twice that value sets a conservative size filter. Neither the percentile nor the multiplier is a physical constant. An idealized swept point-spread footprint has area roughly $\pi r^2+Lw$, but brightness thresholding and opening determine the measured contour, so this expression cannot guarantee a 2× area ratio.
@@ -235,7 +235,7 @@ The line-score threshold limits acceptance based on summed Hough segment lengths
 **Figure 5. Image geometry to line-score threshold**
 
 $$
-D=\sqrt{W^2+H^2},\quad B=0.025D,\quad S_{min}=\operatorname{clip}(Bk,40,150),
+D=\sqrt{W^2+H^2},\quad B=0.025D,\quad S_{min}=\mathrm{clip}(Bk,40,150),
 $$
 
 where $k=f/50$ if focal length is supplied, otherwise $k=1$. W and H are binned dimensions.
