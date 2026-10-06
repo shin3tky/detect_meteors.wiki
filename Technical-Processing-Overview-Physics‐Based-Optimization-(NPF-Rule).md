@@ -1,887 +1,360 @@
 # Technical Processing Overview: Physics-Based Optimization (NPF Rule)
 
+[[日本語|Technical Processing Overview Physics‐Based Optimization (NPF Rule) (日本語)]]
+
+Reviewed against v1.6.10 (source: `7625b0a`). Version numbers attached to features describe their introduction, not the current API contract.
+
 ## NPF Rule-based Scientific Optimization
 
 ### Abstract
 
-Version 1.4 introduced a physics-based approach to parameter optimization, marking the transition from empirical image-based estimation (v1.3) to scientifically-grounded optimization. This document describes the NPF Rule integration, EXIF metadata extraction, star trail physics, meteor speed modeling, and the comprehensive shooting quality assessment system. These physics-informed techniques provide more accurate parameter tuning by leveraging actual camera and lens characteristics.
-
-For the complete system architecture, see [[Technical Processing Overview|Technical Processing Overview]].
-
----
+Version 1.4 added shooting metadata and NPF-inspired estimates to the image-based system. The implementation combines an exposure recommendation, approximate stellar motion, and threshold heuristics. Some coefficients are empirical tuning choices, rather than consequences of meteor physics. This page documents the calculations, units, defaults, and limits. See [[Technical Processing Overview|Technical Processing Overview]] for the pipeline.
 
 ## 1. Introduction
 
 ### 1.1 Evolution from Empirical to Physics-Based Optimization
 
-v1.3 established auto-parameter estimation using image statistics. While effective, this approach had limitations:
-
-| Limitation | v1.3 Approach | v1.4 Solution |
-|-----------|---------------|---------------|
-| Camera-agnostic | Generic thresholds | EXIF-aware calibration |
-| ISO-unaware | Fixed noise model | ISO-based adjustment |
-| Exposure-unaware | No trail consideration | NPF Rule physics |
-| Manual focal length | CLI option required | Automatic EXIF extraction |
+Image statistics capture actual frame differences but do not explicitly describe an optical setup. Metadata supplies focal length, aperture, exposure, and ISO. The NPF branch uses these values to propose initial settings. In the CLI, a nonzero `npf_recommended_sec` selects this branch; otherwise estimation falls back to image samples. `has_complete_data` is a separate completeness indicator, not the branch condition.
 
 ### 1.2 NPF Rule Foundation
 
-The **NPF Rule** (Nightscape Photography Formula), developed by Frédéric Michaud of the Société Astronomique du Havre, provides a physics-based formula for calculating the maximum exposure time before star trailing becomes visible. This replaces empirical rules like the "500 Rule" with sensor-specific calculations.
+Frédéric Michaud’s NPF rule estimates exposure duration for limiting visible star trailing on an untracked camera. It is not a meteor classifier or a universal sharpness limit. The simplified form used here omits several scene-dependent effects. [Original NPF reference](https://sahavre.fr/wp/regle-npf-rule/).
 
 ### 1.3 System Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                   NPF RULE-BASED OPTIMIZATION PIPELINE                      │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-   RAW Files                    EXIF Extraction              NPF Calculation
-  ┌──────────┐                 ┌──────────────────┐         ┌────────────────┐
-  │ IMG_0001 │                 │ focal_length: 24 │         │                │
-  │ IMG_0002 │  ──────────▶    │ aperture: f/2.8  │  ────▶  │  t = (35N+30p) │
-  │ IMG_0003 │   Strategy 1:   │ iso: 1600        │         │      ───────── │
-  │   ...    │   Thumbnail     │ exposure: 5.0s   │         │         f      │
-  └──────────┘   Strategy 2:   │ pixel_pitch: 3.3 │         │                │
-                 PIL/EXIF      └──────────────────┘         └───────┬────────┘
-                 Strategy 3:                                        │
-                 rawpy dims                                         │
-                                                                    ▼
-                                                       ┌────────────────────┐
-                                                       │ NPF Compliance     │
-                                                       │ ├─ OK (≤1.0×)      │
-                                                       │ ├─ WARNING (≤1.5×) │
-                                                       │ └─ CRITICAL (>1.5×)│
-                                                       └─────────┬──────────┘
-                                                                 │
-         ┌───────────────────────────────────────────────────────┼───────────┐
-         │                                                       │           │
-         ▼                                                       ▼           ▼
-┌─────────────────┐                                  ┌─────────────────────────┐
-│ Star Trail      │                                  │ Meteor Trail            │
-│ Estimation      │                                  │ Estimation              │
-├─────────────────┤                                  ├─────────────────────────┤
-│ Earth rotation: │                                  │ meteor_trail =          │
-│ 15°/hour        │                                  │   star_trail × 3.0      │
-│                 │                                  │                         │
-│ trail = f(focal,│                                  │ (meteors ~3× faster     │
-│   exposure,     │                                  │  than Earth rotation)   │
-│   image_width)  │                                  │                         │
-└────────┬────────┘                                  └────────────┬────────────┘
-         │                                                        │
-         └────────────────────────┬───────────────────────────────┘
-                                  │
-                                  ▼
-                    ┌──────────────────────────────┐
-                    │    PARAMETER OPTIMIZATION    │
-                    ├──────────────────────────────┤
-                    │ diff_threshold:              │
-                    │   Base + ISO adj + NPF adj   │
-                    │                              │
-                    │ min_area:                    │
-                    │   star_trail × 0.5 + focal   │
-                    │                              │
-                    │ min_line_score:              │
-                    │   meteor_trail × 0.6 + focal │
-                    └──────────────┬───────────────┘
-                                   │
-                                   ▼
-                    ┌──────────────────────────────┐
-                    │   SHOOTING QUALITY SCORE     │
-                    │                              │
-                    │  Score = NPF × ISO × Focal   │
-                    │                              │
-                    │  EXCELLENT: ≥0.80            │
-                    │  GOOD:      ≥0.60            │
-                    │  FAIR:      ≥0.40            │
-                    │  POOR:      <0.40            │
-                    └──────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ RAW metadata + supplied sensor/lens values                                             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Equivalent focal length f, aperture N, exposure t                                      │
+│ Pixel pitch p: supplied / width-resolution / default                                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ TWO CALCULATIONS FROM THE SAME SETUP                                                   │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ NPF: (35N + 30p) / f -> exposure recommendation                                        │
+│      t / recommendation -> overshoot                                                   │
+│ Star proxy: rotation x exposure x metadata pixels per degree                           │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ HEURISTIC PARAMETER SELECTION                                                          │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ diff_threshold: base 5 + ISO/exposure/overshoot -> [3, 25]                             │
+│ min_area: trail proxy + focal/overshoot -> [3, 50]                                     │
+│ min_line_score: 3 x trail proxy x 0.6 + factors -> [30, 200]                           │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ INTERPRETATION                                                                         │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ 3 x is a tuning proxy, not a measured speed ratio                                      │
+│ Code uses equivalent focal length; usual NPF uses actual focal                         │
+│ Keep explicit CLI threshold tokens; otherwise allow estimation                         │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 1**: NPF Rule-based optimization pipeline. EXIF metadata flows through NPF calculation to determine compliance, which drives star/meteor trail estimation and ultimately determines optimized detection parameters.
+**Figure 1. NPF-informed setup and threshold heuristics**
 
----
+**Diagram notes.** Metadata-based parameter setup. Star-trail estimation is computed from focal length, exposure, and resolution; it is not derived from NPF compliance alone.
 
 ## 2. EXIF Metadata Extraction
 
 ### 2.1 Purpose
 
-Automatic extraction of shooting conditions from RAW files eliminates manual configuration and enables physics-based parameter optimization.
+`extract_exif_metadata()` returns whatever metadata can be read. Expected extraction failures are logged, and missing values remain `None`. File-format support and available tags depend on the RAW file, rawpy/LibRaw, and Pillow.
 
 ### 2.2 Supported Metadata
 
-```python
-EXIF_METADATA = {
-    'focal_length': float,          # Actual focal length (mm)
-    'focal_length_35mm': float,     # 35mm equivalent focal length (mm)
-    'iso': int,                     # ISO sensitivity
-    'exposure_time': float,         # Exposure time (seconds)
-    'f_number': float,              # Aperture F-number
-    'camera_make': str,             # Camera manufacturer
-    'camera_model': str,            # Camera model
-    'lens_model': str,              # Lens model (if available)
-    'image_width': int,             # Image width (pixels)
-    'image_height': int,            # Image height (pixels)
-}
-```
+| Field | Meaning / unit |
+| --- | --- |
+| `focal_length` | Actual lens focal length (mm) |
+| `focal_length_35mm` | 35 mm-equivalent focal length (mm) |
+| `iso` | ISO value |
+| `exposure_time` | Exposure duration (s) |
+| `f_number` | Aperture f-number |
+| `camera_make`, `camera_model`, `lens_model` | Descriptive strings |
+| `image_width`, `image_height` | Dimensions from metadata or RAW geometry (px) |
 
 ### 2.3 Multi-Strategy Extraction
 
-The system employs a fallback chain for maximum RAW format compatibility:
-
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ START: missing fields are None                                                         │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Pillow unavailable? -> return missing fields                                           │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 1. Embedded JPEG thumbnail                                                             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ rawpy.extract_thumb -> Pillow -> EXIF                                                  │
+│ Retain values successfully extracted                                                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 2. Conditional direct read                                                             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Actual focal_length still missing?                                                     │
+│   YES -> Pillow opens RAW and reads EXIF                                               │
+│   NO  -> skip this strategy                                                            │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 3. Conditional dimension read                                                          │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ image_width or image_height still missing?                                             │
+│   YES -> rawpy raw_width / raw_height                                                  │
+│   NO  -> retain existing dimensions                                                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ PARTIAL METADATA                                                                       │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Missing ISO / aperture / exposure remain None                                          │
+│ No invented shooting defaults; dimensions may be thumbnail size                        │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                     EXIF EXTRACTION STRATEGY CHAIN                          │
-└─────────────────────────────────────────────────────────────────────────────┘
 
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │ STRATEGY 1: Embedded JPEG Thumbnail (Primary)                           │
-  ├─────────────────────────────────────────────────────────────────────────┤
-  │ Method: rawpy.extract_thumb() → PIL.Image → EXIF                        │
-  │ Pros:   Fastest, works with most RAW formats                            │
-  │ Cons:   Some metadata may be stripped, not all RAW have thumbnails      │
-  └───────────────────────────────┬─────────────────────────────────────────┘
-                                  │ Failed?
-                                  ▼
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │ STRATEGY 2: Direct PIL/EXIF Read (Fallback)                             │
-  ├─────────────────────────────────────────────────────────────────────────┤
-  │ Method: PIL.Image.open(raw_path) → _getexif()                           │
-  │ Pros:   Direct file access, may work when thumbnail fails               │
-  │ Cons:   Limited format support, slower                                  │
-  └───────────────────────────────┬─────────────────────────────────────────┘
-                                  │ Failed?
-                                  ▼
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │ STRATEGY 3: rawpy Image Dimensions (Last Resort)                        │
-  ├─────────────────────────────────────────────────────────────────────────┤
-  │ Method: rawpy.imread().sizes → width, height                            │
-  │ Pros:   Always works, at least provides geometry                        │
-  │ Cons:   No shooting parameters, falls back to v1.3 estimation           │
-  └─────────────────────────────────────────────────────────────────────────┘
-```
+**Figure 2. EXIF strategy chain: conditional fallbacks**
 
-**Figure 2**: EXIF extraction strategy chain. The system attempts thumbnail extraction first, falls back to direct PIL/EXIF reading, and finally uses rawpy dimensions as a last resort.
+1. Read EXIF from an embedded JPEG thumbnail if Pillow is available.
+2. Try `PIL.Image.open()` on the RAW file if actual focal length is still missing.
+3. Read rawpy `sizes.raw_width/raw_height` if either dimension is still missing.
+
+These are conditional fallbacks, not a general merge of every available source. Existing values are retained. The dimension fallback can also fail; thumbnail EXIF dimensions are not necessarily full RAW dimensions. With no Pillow, the extractor returns missing fields without trying rawpy dimensions.
 
 ### 2.4 EXIF Tag Mapping
 
-| Metadata Field | EXIF Tag Name | Tag ID | Processing |
-|---------------|---------------|--------|------------|
-| ``focal_length`` | FocalLength | 0x920a (37386) | `float(value)` |
-| ``focal_length_35mm`` | FocalLengthIn35mmFilm | 0xa405 (41989) | `int(value)` |
-| ``iso`` | ISOSpeedRatings | 0x8827 (34855) | `int(value)` |
-| ``exposure_time`` | ExposureTime | 0x829a (33434) | `float(num/denom)` |
-| ``f_number`` | FNumber | 0x829d (33437) | `float(num/denom)` |
-| ``camera_make`` | Make | 0x010f (271) | `str(value)` |
-| ``camera_model`` | Model | 0x0110 (272) | `str(value)` |
-| ``lens_model`` | LensModel | 0xa434 (42036) | `str(value)` |
+| Field | Tag / ID | Conversion |
+| --- | --- | --- |
+| focal_length | FocalLength / 37386 | Ratio → float |
+| focal_length_35 mm | FocalLengthIn 35 mmFilm / 41989 | float |
+| iso | ISOSpeedRatings or PhotographicSensitivity / 34855 | int; first item for a sequence |
+| exposure_time | ExposureTime / 33434 | Ratio → float |
+| f_number | FNumber / 33437 | Ratio → float |
+| camera_make / camera_model | Make / 271; Model / 272 | Stripped string |
+| lens_model | LensModel / 42036; fallback LensSpecification | Stripped string |
 
 ### 2.5 Fallback Defaults
 
-When EXIF extraction fails, the system applies conservative defaults:
-
-| Parameter | Default Value | Rationale |
-|-----------|--------------|-----------|
-| Focal length | CLI ``--focal-length`` or None | User override priority |
-| ISO | 1600 | Common astrophotography setting |
-| Exposure | 10.0s | Typical meteor capture exposure |
-| Aperture | f/2.8 | Common fast lens aperture |
-| Dimensions | rawpy extraction | Always available |
-
-If critical metadata is missing, the system reverts to v1.3 image-based estimation.
-
----
+The extractor does not fill missing ISO with 1600, exposure with 10 s, or aperture with f/2.8. NPF metrics require `focal_length_35mm`, `f_number`, and `exposure_time`. Pixel pitch is taken from an explicit/preset value, calculated from sensor width and metadata width, or defaulted to 4.0 μm. Missing image width prevents a star-trail estimate and sets `has_complete_data=False`, but may still allow an NPF recommendation. Missing ISO simply skips ISO-based adjustments.
 
 ## 3. NPF Rule Integration
 
 ### 3.1 Scientific Foundation
 
-The NPF Rule accounts for three physical factors affecting star trailing:
-
-1. **Aperture diffraction**: Larger apertures produce smaller Airy disks
-2. **Pixel sampling**: Smaller pixels resolve finer details
-3. **Focal length magnification**: Longer lenses magnify apparent motion
+Apparent stellar motion comes from Earth’s rotation; its visibility depends on optical blur, pixel sampling, focal length, direction, and acceptable image sharpness. NPF supplies a simplified exposure heuristic. Its coefficients should not be presented as a validated universal 1–2-pixel criterion or as detector-accuracy guarantees.
 
 ### 3.2 NPF Formula
 
-The NPF Rule provides the maximum exposure time before star trailing becomes visible:
+$$
+t_{\mathrm{npf}}=\frac{35N+30 p}{f}.
+$$
 
-$$t_{npf} = \frac{35N + 30p}{f}$$
-
-where:
-- $N$ = aperture f-number
-- $p$ = pixel pitch in micrometers (μm)
-- $f$ = focal length in 35mm equivalent (mm)
-
-**Coefficient Origins**:
-- 35 = Aperture coefficient (diffraction limit, PSF characteristics)
-- 30 = Pixel pitch coefficient (Nyquist sampling, motion blur)
-
-**Physical Basis**:
-- Earth's sidereal rotation: 15°/hour = 0.00417°/second
-- Maximum acceptable trail: ~1-2 pixels
+N is f-number, p is physical pixel pitch (μm), and f is focal length (mm). The program passes 35 mm-equivalent focal length and physical pixel pitch to this formula. This is the implementation convention; the usual simplified NPF formula uses actual lens focal length with physical pixel pitch. The values can therefore differ for crop and medium format sensors. Treat the output as a heuristic recommendation, not a calibrated exposure limit.
 
 ### 3.3 Implementation
 
 ```python
-def calculate_npf_rule(focal_length_mm: float, 
-                       aperture: float, 
-                       pixel_pitch_um: float) -> float:
-    """
-    Calculate NPF recommended maximum exposure time.
-    
-    Args:
-        focal_length_mm: Focal length in 35mm equivalent (mm)
-        aperture: F-number (aperture value)
-        pixel_pitch_um: Pixel pitch in micrometers (μm)
-    
-    Returns:
-        Recommended maximum exposure time in seconds
-    """
-    if focal_length_mm <= 0 or aperture <= 0 or pixel_pitch_um <= 0:
-        return 0.0
-    
-    numerator = (35 * aperture) + (30 * pixel_pitch_um)
-    npf_time = numerator / focal_length_mm
-    
-    return npf_time
+from meteor_core.utils import calculate_pixel_pitch, calculate_npf_rule
 
-
-def calculate_pixel_pitch(sensor_width_mm: float, image_width_px: int) -> float:
-    """
-    Calculate pixel pitch in micrometers (μm).
-    
-    Formula: pixel_pitch = (sensor_width_mm × 1000) / image_width_px
-    """
-    return (sensor_width_mm * 1000.0) / image_width_px
+pitch = calculate_pixel_pitch(17.3, 5240)
+recommended = calculate_npf_rule(24.0, 2.8, pitch)
 ```
+
+Pixel pitch is `(sensor_width_mm × 1000) / image_width_px`. The NPF function returns 0 for nonpositive focal length, aperture, or pitch. In metrics, a fisheye estimate substitutes the edge effective focal length. Values depend on whether dimensions describe the RAW mosaic or another image.
 
 ### 3.4 NPF Compliance Evaluation
 
-```python
-def evaluate_npf_compliance(exposure_time_sec: float,
-                           npf_recommended_sec: float) -> Tuple[str, float]:
-    """
-    Evaluate actual exposure against NPF recommendation.
-    
-    Returns:
-        Tuple of (compliance_level, overshoot_factor)
-    """
-    if npf_recommended_sec <= 0:
-        return "UNKNOWN", 0.0
-    
-    overshoot_factor = exposure_time_sec / npf_recommended_sec
-    
-    if overshoot_factor <= 1.0:
-        return "OK", overshoot_factor
-    elif overshoot_factor <= 1.5:
-        return "WARNING", overshoot_factor
-    else:
-        return "CRITICAL", overshoot_factor
-```
-
-**Compliance Levels:**
-
-| Level | Overshoot Factor | Star Trailing | Detection Impact |
-|-------|-----------------|---------------|------------------|
-| OK | ≤1.0× | Minimal | Optimal parameters |
-| WARNING | 1.0×-1.5× | Minor | Slight adjustment needed |
-| CRITICAL | >1.5× | Significant | Major adjustment needed |
+Let $o=t_{\mathrm{exposure}}/t_{\mathrm{npf}}$. `evaluate_npf_compliance()` reports OK for $o\le1$, WARNING for $1<o\le1.5$, CRITICAL for $o>1.5$, and UNKNOWN if the recommendation is nonpositive. These are program labels, not calibrated probabilities of visible blur or a separate MODERATE compliance state.
 
 ### 3.5 Real-World Example
 
-**Test Case**: Olympus OM-1, 24mm f/2.8, ISO 1600, 5s exposure
-
-```
-Step 1: Calculate pixel pitch
-  sensor_width = 17.3 mm (Micro Four Thirds)
-  image_width = 5240 pixels
-  pixel_pitch = (17.3 × 1000) / 5240 = 3.30 μm
-
-Step 2: Calculate NPF recommended time
-  numerator = (35 × 2.8) + (30 × 3.30) = 98 + 99 = 197
-  npf_time = 197 / 24 = 8.2 seconds
-
-Step 3: Evaluate compliance
-  overshoot = 5.0 / 8.2 = 0.61×
-  compliance = "OK" (0.61 ≤ 1.0)
-
-Interpretation:
-  Exposure is 39% under NPF limit → ideal conditions
-  Expected star trailing: minimal
-  Parameter optimization: can use more sensitive thresholds
-```
-
----
+For an illustrative 17.3 mm-wide sensor with metadata width 5240 px, pitch is 3.3015 μm. Supplying **24 mm equivalent**, f/2.8, and 5 s gives `(98 + 99.0458) / 24 = 8.2102 s`, overshoot 0.609, and OK. On an MFT crop factor of 2.0, 24 mm equivalent corresponds to a 12 mm actual lens. A 24 mm actual lens would supply 48 mm equivalent and produce about 4.105 s in this implementation. Explicitly using calculated pitch differs from the MFT preset pitch 3.7 μm.
 
 ## 4. Star Trail Physics
 
 ### 4.1 Physical Model
 
-Stars appear to move across the sky due to Earth's rotation:
-
-- **Sidereal rotation rate**: 15°/hour = 0.00417°/second
-- **Full rotation**: 360° in 23h 56m 4s (sidereal day)
+The implementation approximates the sidereal rate as 15°/hour, or 0.0041667°/s. A sidereal day is about 23 h 56 min, so this rounded rate is slightly below the exact value. A cosine of declination models reduced angular motion near the celestial poles.
 
 ### 4.2 Trail Length Calculation
 
-The star trail length in pixels is derived from Earth's rotation:
-
-$$L_{star} = \omega \times t \times \cos(\delta) \times \frac{W}{FOV}$$
-
-where:
-- $\omega$ = 0.00417°/s (sidereal rotation rate)
-- $t$ = exposure time (seconds)
-- $\delta$ = declination (0° for equatorial assumption)
-- $W$ = image width (pixels)
-- $FOV$ = field of view (degrees)
-
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ ANGULAR MOTION DURING EXPOSURE                                                         │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Stellar rate = 15 / 3600 degrees per second                                            │
+│ Motion = rate x exposure seconds x cos(declination)                                    │
+│        * ----> *  (schematic stellar displacement)                                     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ WHOLE-FIELD ANGULAR SCALE                                                              │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ FOV = degrees(2 x atan(36 / (2 x equivalent focal)))                                   │
+│ pixels_per_degree = metadata image width / FOV                                         │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ TRAIL PROXY                                                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ angular motion x pixels_per_degree -> metadata pixels                                  │
+│ 24 mm equiv, 5 s, width 5240 -> about 1.4804 px                                        │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ RESOLUTION DISTINCTION                                                                 │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ If metadata width is full resolution: binned displacement ~0.7402 px                   │
+│ NPF threshold code still receives the original metadata-width proxy                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                     STAR TRAIL LENGTH CALCULATION                           │
-└─────────────────────────────────────────────────────────────────────────────┘
 
-                Earth Rotation                    Field of View
-               ┌─────────────────┐              ┌─────────────────┐
-               │                 │              │                 │
-    Celestial  │    ★ ────▶ ★    │   Image      │ ┌─────────────┐ │
-    Sphere     │   (15°/hour)    │   Plane      │ │    FOV      │ │
-               │                 │              │ │  ◀─────▶    │ │
-               └─────────────────┘              │ │             │ │
-                                                │ └─────────────┘ │
-                                                └─────────────────┘
+**Figure 3. Rotation to a metadata-resolution trail proxy**
 
-  Trail Length Steps:
+$$
+FOV=\frac{180}{\pi}\,2\arctan\frac{36}{2 f_{35}},\qquad L_star=\frac{15}{3600}t\cos\delta\,\frac{W}{FOV}.
+$$
 
-    1. angular_movement = 0.00417°/sec × exposure_time × cos(declination)
-
-    2. FOV = 2 × arctan(36mm / (2 × focal_length))
-
-    3. pixels_per_degree = image_width / FOV
-
-    4. trail_length = angular_movement × pixels_per_degree
-```
+FOV is in degrees, t in seconds, W in metadata pixels, and δ in degrees before conversion to radians. The whole-field pixels-per-degree value is an approximation: rectilinear projection has position-dependent local scale, and diagonal-equivalent focal length does not exactly preserve horizontal FOV for different aspect ratios.
 
 ### 4.3 Implementation
 
 ```python
-def estimate_star_trail_length(focal_length_mm: float,
-                               exposure_time_sec: float,
-                               image_width_px: int,
-                               declination_deg: float = 0.0) -> float:
-    """
-    Estimate star trail length in pixels during exposure.
-    
-    Args:
-        focal_length_mm: Focal length in 35mm equivalent (mm)
-        exposure_time_sec: Exposure time in seconds
-        image_width_px: Image width in pixels
-        declination_deg: Declination in degrees (default: 0° = equator)
-    
-    Returns:
-        Star trail length in pixels
-    """
-    if focal_length_mm <= 0 or exposure_time_sec <= 0 or image_width_px <= 0:
-        return 0.0
-    
-    # Earth's rotation rate (degrees per second)
-    EARTH_ROTATION_DEG_PER_SEC = 15.0 / 3600.0  # 0.00417°/sec
-    
-    # Angular movement during exposure
-    star_movement_deg = EARTH_ROTATION_DEG_PER_SEC * exposure_time_sec
-    
-    # Declination correction
-    declination_factor = math.cos(math.radians(declination_deg))
-    star_movement_deg *= declination_factor
-    
-    # Field of view (35mm equivalent)
-    sensor_width_35mm = 36.0  # mm
-    fov_rad = 2 * math.atan(sensor_width_35mm / (2 * focal_length_mm))
-    fov_deg = math.degrees(fov_rad)
-    
-    # Convert to pixels
-    pixels_per_degree = image_width_px / fov_deg
-    trail_length_px = star_movement_deg * pixels_per_degree
-    
-    return trail_length_px
+from meteor_core.utils import estimate_star_trail_length
+
+trail = estimate_star_trail_length(24.0, 5.0, 5240, declination_deg=0.0)
 ```
+
+Nonpositive focal length, exposure, or width returns 0. Metrics calls use the default equatorial declination. The computed value uses metadata width; it is not automatically divided by the binning factor before the NPF threshold functions consume it.
 
 ### 4.4 Declination Effects
 
-Stars near the celestial poles move slower due to the cosine factor:
-
-| Declination | cos(dec) | Effect |
-|-------------|----------|--------|
-| 0° (equator) | 1.000 | Full rotation effect |
-| 30° | 0.866 | 13% slower apparent motion |
-| 45° | 0.707 | 29% slower apparent motion |
-| 60° | 0.500 | 50% slower apparent motion |
-| 90° (pole) | 0.000 | No apparent motion (circumpolar) |
-
-**Note**: Current implementation assumes dec=0° (worst case). Future versions may extract GPS for accurate declination.
+Cosine factors are 1.000 at 0°, 0.866 at 30°, 0.707 at 45°, 0.500 at 60°, and zero at 90°. “Circumpolar” does not mean motionless; only the exact pole has zero motion in this approximation. GPS position alone cannot determine the camera’s pointing direction or the field’s declination.
 
 ### 4.5 Calculation Example
 
-**Test Case**: Olympus OM-1, 24mm, 5s exposure
-
-```
-Step 1: Angular movement
-  rotation_rate = 15.0 / 3600.0 = 0.00417°/sec
-  exposure = 5.0 sec
-  angular_movement = 0.00417 × 5.0 = 0.0208°
-
-Step 2: Declination correction (assume equator, dec=0°)
-  declination_factor = cos(0°) = 1.0
-  angular_movement = 0.0208° × 1.0 = 0.0208°
-
-Step 3: Field of view
-  sensor_width = 36.0 mm (35mm equivalent)
-  focal_length = 24 mm
-  FOV = 2 × arctan(36 / (2 × 24)) = 2 × arctan(0.75) = 73.74°
-
-Step 4: Pixels per degree
-  image_width = 5240 px (full resolution)
-  pixels_per_degree = 5240 / 73.74 = 71.05 px/°
-
-Step 5: Trail length
-  trail_length = 0.0208° × 71.05 px/° = 1.48 pixels
-
-After 2×2 binning:
-  binned_trail = 1.48 / 2 ≈ 0.74 pixels
-```
-
----
+At 24 mm equivalent, 5 s, and 5240 px width: angular movement is 0.020833°, horizontal FOV is 73.740°, scale is 71.061 px/°, and trail proxy is 1.4804 px. If this width really represents the full-resolution image, the same displacement at 2×2 binned resolution is about 0.7402 px. The metrics value remains the full-width proxy.
 
 ## 5. Meteor Speed Physics
 
 ### 5.1 Physical Comparison
 
-| Property | Stars | Meteors |
-|----------|-------|---------|
-| Motion source | Earth rotation | Atmospheric entry |
-| Rate | 0.00417°/sec | 2-15°/sec (typical) |
-| Velocity | Apparent only | 11-72 km/s actual |
-| Altitude | N/A | 80-120 km |
+Stellar motion in these images is apparent motion caused by rotation; a meteor is an atmospheric luminous event. Its angular speed depends on transverse velocity and slant range, and its trail spans the luminous duration rather than necessarily the whole exposure. A fixed meteor/star speed ratio cannot describe these differences.
 
 ### 5.2 Angular Velocity Analysis
 
-Meteors exhibit much higher angular velocities than the apparent stellar motion caused by Earth's rotation. The theoretical angular velocity is:
+An instantaneous small-angle approximation is
 
-$$\omega_{meteor} = \frac{v_{linear}}{d} \times \frac{180°}{\pi}$$
+$$
+\omega_{\mathrm{meteor}}\simeq \frac{v_\perp}{d}\frac{180}{\pi} {\mathrm{deg/s}}.
+$$
 
-where:
-- $v_{linear}$ = linear velocity (typically ~40 km/s)
-- $d$ = distance from observer (~100-300 km)
-
-**Example calculation**:
-- 40 km/s at 200 km distance = (40,000 / 200,000) × 57.3°/rad = 11.46°/sec
-- Ratio to stars: 11.46 / 0.00417 ≈ 2750×
-
-**Practical Factor**: Due to trajectory angles and varied distances, empirical observation shows meteors appear 2-5× faster than star trails. The system uses **3× as a conservative estimate**.
+Use transverse velocity $v_\perp$, not total speed unless motion is perpendicular to the sightline. As a hypothetical example, 40 km/s transverse motion at 200 km gives 11.46°/s, about 2750 times the implemented stellar rate. This illustrates why a 3× velocity interpretation is incorrect.
 
 ### 5.3 Implementation
 
-```python
-def estimate_meteor_trail_length(focal_length_mm: float,
-                                exposure_time_sec: float,
-                                image_width_px: int,
-                                meteor_speed_factor: float = 3.0) -> float:
-    """
-    Estimate meteor trail length in pixels.
-    
-    Args:
-        focal_length_mm: Focal length in 35mm equivalent (mm)
-        exposure_time_sec: Exposure time in seconds
-        image_width_px: Image width in pixels
-        meteor_speed_factor: Speed multiplier vs stars (default: 3×)
-    
-    Returns:
-        Estimated meteor trail length in pixels
-    """
-    star_trail_px = estimate_star_trail_length(
-        focal_length_mm,
-        exposure_time_sec,
-        image_width_px
-    )
-    
-    meteor_trail_px = star_trail_px * meteor_speed_factor
-    
-    return meteor_trail_px
-```
+`estimate_meteor_trail_length(focal_length_mm, exposure_time_sec, image_width_px, meteor_speed_factor=3.0)` returns the star-trail estimate times the supplied factor. The historical parameter name is retained in code. This is a threshold proxy; no meteor range, trajectory, or luminous duration is measured.
 
 ### 5.4 Why 3× Factor
 
-The 3× speed factor is derived empirically:
-
-1. **Conservative**: Avoids underestimation that would miss meteors
-2. **Validated**: Real meteor detections confirm this range
-3. **Geometry-robust**: Accounts for non-optimal trajectory angles
-4. **Universally applicable**: Works across different meteor velocities
-
----
+Three is the chosen default multiplier for a sensitivity-oriented initial threshold. The repository does not establish it as a universal speed ratio, a geometry-independent estimator, or an externally validated meteor-length model. It should be evaluated on labeled data for each intended setup.
 
 ## 6. Shooting Quality Assessment
 
 ### 6.1 Purpose
 
-Provide an objective, comprehensive assessment of shooting conditions to guide parameter optimization and user feedback.
+A compact heuristic score summarizes NPF overshoot, ISO, and equivalent focal length. It is not an objective measure of sky quality, optical quality, or detection accuracy. Missing factors are skipped and can make the result appear more favorable.
 
 ### 6.2 Scoring Algorithm
 
-```python
-def calculate_shooting_quality_score(exif_data: Dict, 
-                                    npf_metrics: Dict) -> Tuple[float, str]:
-    """
-    Calculate overall shooting condition quality score.
-    
-    Scoring Factors:
-        1. NPF Compliance (primary factor)
-        2. ISO Sensitivity
-        3. Focal Length
-    
-    Returns:
-        Tuple of (score: 0.0-1.0, level: str)
-    """
-    # Factor 1: NPF Compliance
-    compliance = npf_metrics.get('compliance_level', 'UNKNOWN')
-    overshoot = npf_metrics.get('overshoot_factor', 1.0)
-    
-    if compliance == "OK":
-        npf_score = 1.0
-    elif compliance == "WARNING":
-        npf_score = 0.8
-    elif overshoot <= 2.5:
-        npf_score = 0.5
-    else:
-        npf_score = 0.3
-    
-    # Factor 2: ISO Sensitivity
-    iso = exif_data.get('iso', 1600)
-    if iso <= 1600:
-        iso_score = 1.0
-    elif iso <= 3200:
-        iso_score = 0.9
-    elif iso <= 6400:
-        iso_score = 0.7
-    else:
-        iso_score = 0.5
-    
-    # Factor 3: Focal Length
-    focal_length = exif_data.get('focal_length_35mm', 50)
-    if focal_length <= 24:
-        focal_score = 1.0
-    elif focal_length <= 35:
-        focal_score = 0.95
-    elif focal_length <= 50:
-        focal_score = 0.85
-    else:
-        focal_score = 0.7
-    
-    # Overall score (multiplicative)
-    overall_score = npf_score * iso_score * focal_score
-    
-    # Level determination
-    if overall_score >= 0.8:
-        level = "EXCELLENT"
-    elif overall_score >= 0.6:
-        level = "GOOD"
-    elif overall_score >= 0.4:
-        level = "FAIR"
-    else:
-        level = "POOR"
-    
-    return overall_score, level
-```
+Multiply the applicable factors, starting at 1.0. NPF factor uses overshoot alone: ≤1.0→1.0, ≤1.5→0.8, ≤2.5→0.5, otherwise 0.3. ISO factor, if present: ≤1600→1.0, ≤3200→0.9, ≤6400→0.7, otherwise 0.5. Equivalent focal factor, if present: ≤24→1.0, ≤35→0.95, ≤50→0.85, otherwise 0.7.
 
 ### 6.3 Factor Weights and Rationale
 
-**NPF Compliance (Primary Factor)**:
-- Most directly impacts detection quality
-- Controls star trailing (primary noise source)
-- Based on physics, not empirical observation
-- Scores: OK=1.0, WARNING=0.8, MODERATE=0.5, CRITICAL=0.3
-
-**ISO Sensitivity (Secondary Factor)**:
-- Affects noise characteristics
-- Higher ISO increases false positives
-- Manageable with threshold adjustment
-- Scores: ≤1600=1.0, ≤3200=0.9, ≤6400=0.7, >6400=0.5
-
-**Focal Length (Tertiary Factor)**:
-- Affects meteor capture probability
-- Wide angle captures more sky
-- Less critical than NPF/ISO
-- Scores: ≤24mm=1.0, ≤35mm=0.95, ≤50mm=0.85, >50mm=0.7
+The factors favor shorter exposure relative to the NPF recommendation, lower ISO, and wider fields. ISO is an amplifier setting rather than a direct universal noise measure; actual noise depends on sensor and exposure. This multiplicative scheme is a design heuristic, not a calibrated statistical weighting model.
 
 ### 6.4 Score Interpretation
 
-| Score | Level | Interpretation | Recommendation |
-|-------|-------|---------------|----------------|
-| 0.80-1.00 | EXCELLENT | Ideal conditions | Process with confidence |
-| 0.60-0.79 | GOOD | Acceptable | Minor adjustments may help |
-| 0.40-0.59 | FAIR | Suboptimal | Consider parameter tuning |
-| 0.00-0.39 | POOR | Challenging | Review shooting setup |
+EXCELLENT: score ≥0.8; GOOD: 0.6≤score<0.8; FAIR: 0.4≤score<0.6; POOR: score<0.4. Labels suggest reviewing the setup; they do not predict recall or false-positive rates.
 
 ### 6.5 Real-World Examples
 
-**Example 1: Ideal Setup**
-```
-Camera: Olympus OM-1, 24mm f/2.8, ISO 1600, 5s
-NPF: 0.61× (OK) → score = 1.0
-ISO: 1600 (≤1600) → score = 1.0
-Focal: 24mm (≤24mm) → score = 1.0
-Overall: 1.0 × 1.0 × 1.0 = 1.00 (EXCELLENT)
-```
-
-**Example 2: Challenging Setup**
-```
-Camera: Full Frame, 50mm f/1.8, ISO 6400, 10s
-NPF: 1.8× (CRITICAL) → score = 0.5
-ISO: 6400 (≤6400) → score = 0.7
-Focal: 50mm (≤50mm) → score = 0.85
-Overall: 0.5 × 0.7 × 0.85 = 0.30 (POOR)
-```
-
-**Example 3: Moderate Setup**
-```
-Camera: APS-C, 18mm f/3.5, ISO 3200, 15s
-NPF: 1.2× (WARNING) → score = 0.8
-ISO: 3200 (≤3200) → score = 0.9
-Focal: 18mm (≤24mm) → score = 1.0
-Overall: 0.8 × 0.9 × 1.0 = 0.72 (GOOD)
-```
-
----
+Using illustrative supplied overshoots: 0.61 with ISO1600 and 24 mm equivalent gives 1.0; 1.8 with ISO6400 and 50 mm equivalent gives `0.5×0.7×0.85=0.2975` (POOR); 1.2 with ISO3200 and 18 mm equivalent gives `0.8×0.9×1.0=0.72` (GOOD). Overshoots are inputs to these examples; they cannot be inferred from camera format and aperture alone without pixel pitch.
 
 ## 7. Physics-Informed Parameter Optimization
 
 ### 7.1 diff_threshold Optimization
 
-The ``diff_threshold`` parameter adapts to sensor and exposure characteristics:
-
-$$\tau = \tau_{base} + \Delta_{ISO} + \Delta_{exp} + \Delta_{npf}$$
-
-where:
-- $\Delta_{ISO} = 2 \times \log_2(ISO / 800)$
-- $\Delta_{exp} = \log_2(t / 15)$ for $t > 15s$
-- $\Delta_{npf} = 1.5 \times (overshoot - 1.5)$ for $overshoot > 1.5$
-
-```python
-def optimize_diff_threshold_npf(exif_data: Dict,
-                               npf_metrics: Dict,
-                               base_threshold: float = 5.0) -> int:
-    """
-    Optimize diff_threshold based on ISO and NPF compliance.
-    
-    Range: [3, 25]
-    """
-    threshold = base_threshold
-    
-    # ISO adjustment (noise increases with ISO)
-    iso = exif_data.get('iso', 1600)
-    if iso > 0:
-        iso_adjustment = math.log2(iso / 800.0) * 2.0
-        threshold += iso_adjustment
-    
-    # Exposure adjustment (thermal noise)
-    exposure = exif_data.get('exposure_time', 10.0)
-    if exposure > 15.0:
-        exp_adjustment = math.log2(exposure / 15.0) * 1.0
-        threshold += exp_adjustment
-    
-    # NPF overshoot adjustment (star trailing noise)
-    overshoot = npf_metrics.get('overshoot_factor', 1.0)
-    if overshoot > 1.5:
-        npf_adjustment = (overshoot - 1.5) * 1.5
-        threshold += npf_adjustment
-    
-    threshold = int(np.clip(threshold, 3, 25))
-    return threshold
-```
-
-**Example Calculation** (ISO 1600, 5s, NPF 0.61×):
-```
-Base: 5
-ISO: log₂(1600/800) × 2 = 1.0 × 2 = 2.0
-Exposure: 0 (5s < 15s)
-NPF: 0 (0.61× < 1.5×)
-Final: 5 + 2 = 7 ✓
-```
+Start at 5.0. Add $2log_2(\max(ISO,100)/800)$ when ISO is present; add $log_2(t/15)$ when $t>15$ s; add $1.5(o-1.5)$ when $o>1.5$. Clamp to [3, 25], then use Python `round()` and convert to int. This is a separate metadata heuristic, not an adjustment to the sampled percentile threshold. ISO1600, 5 s, and o=0.61 gives 7.
 
 ### 7.2 min_area Optimization
 
-```python
-def optimize_min_area_npf(exif_data: Dict, npf_metrics: Dict) -> int:
-    """
-    Optimize min_area based on star trail length.
-    
-    Range: [3, 50]
-    """
-    # Base on star trail length
-    star_trail_px = npf_metrics.get('star_trail_px', 2.0)
-    min_area = max(3, int(star_trail_px * 0.5))
-    
-    # Focal length correction
-    focal_length = exif_data.get('focal_length_35mm', 50)
-    if focal_length < 20:
-        min_area = int(min_area * 0.7)
-    elif focal_length < 35:
-        min_area = int(min_area * 0.85)
-    elif focal_length > 70:
-        min_area = int(min_area * 1.3)
-    
-    # NPF overshoot adjustment
-    overshoot = npf_metrics.get('overshoot_factor', 1.0)
-    if overshoot > 2.0:
-        min_area = int(min_area * 1.2)
-    elif overshoot < 0.8:
-        min_area = int(min_area * 0.8)
-    
-    min_area = np.clip(min_area, 3, 50)
-    return min_area
-```
+Start at 10. If a nonzero star-trail proxy exists, start instead at `max(3, int(0.5×trail))`. Focal adjustment: f<20→`max(3, int(area×0.7))`; 20≤f<35→`max(4, int(area×0.85))`; f>70→`int(area×1.3)`. Overshoot: o>2→`int(area×1.2)`; o<0.8→`max(3, int(area×0.8))`. Finally clamp to [3, 50]. The intermediate floors and integer truncation matter. Multiplying a length to propose an area is a heuristic, not a dimensional physical derivation.
 
 ### 7.3 min_line_score Optimization
 
-The ``min_line_score`` threshold is set at 60% of expected meteor trail length:
+Start at 80. When focal length, exposure, and metadata width exist, call the ordinary 3× star-trail proxy and multiply by 0.6. Otherwise use `star_trail_px×3×0.6` if that metric exists. Focal factors: f<20→0.7; 20≤f<35→0.85; f>70→1.2. Exposure factors: t<5→0.8; t>20→1.1. Clamp to [30, 200].
 
-$$S_{min} = 0.6 \times L_{meteor} \times k_{focal}$$
-
-where $L_{meteor} = 3 \times L_{star}$ and $k_{focal}$ is a focal length correction factor.
-
-```python
-def optimize_min_line_score_npf(exif_data: Dict, npf_metrics: Dict) -> float:
-    """
-    Optimize min_line_score based on meteor physics.
-    
-    Range: [30.0, 200.0]
-    """
-    # Estimate meteor trail (3× star trail)
-    star_trail_px = npf_metrics.get('star_trail_px', 5.0)
-    meteor_trail_px = star_trail_px * 3.0
-    
-    # Set threshold at 60% of expected trail
-    min_score = meteor_trail_px * 0.6
-    
-    # Focal length correction
-    focal_length = exif_data.get('focal_length_35mm', 50)
-    if focal_length < 20:
-        min_score *= 0.7
-    elif focal_length < 35:
-        min_score *= 0.85
-    elif focal_length > 70:
-        min_score *= 1.2
-    
-    # Exposure time correction
-    exposure = exif_data.get('exposure_time', 10.0)
-    if exposure < 5:
-        min_score *= 0.8
-    elif exposure > 20:
-        min_score *= 1.1
-    
-    min_score = np.clip(min_score, 30.0, 200.0)
-    return min_score
-```
-
----
+In the first branch, the function recomputes the ordinary trail proxy and does not use the fisheye-adjusted `star_trail_px`; the fisheye multiplier affects only the fallback branch. Metadata width may be full resolution while detection is binned. These implementation details constrain the physical interpretation.
 
 ## 8. Output and Reporting
 
 ### 8.1 NPF Analysis Display
 
-```
-NPF Rule Analysis
-============================================================
-  Pixel pitch:      3.30μm (sensor: 17.3mm)
-  NPF recommended:  8.2s
-  Actual exposure:  5.0s ✓ OK
-  Star trail est.:  ~1.5 pixels
-  Impact:           LOW
-============================================================
-```
+`--show-npf` reads the first input file, reports extracted values and available NPF metrics, then exits. It does not invent missing shooting values. For the calculated-pitch example: pitch≈3.30 μm, recommendation≈8.21 s, actual 5 s, overshoot≈0.61, star-trail proxy≈1.48 metadata pixels. Output labels are localized with `--locale ja`.
 
 ### 8.2 Optimization Report
 
-```
-Parameter Optimization (NPF Rule-based)
-============================================================
-
-Shooting Quality Score: 1.00 (EXCELLENT)
-
-Parameter Adjustments:
-  • diff_threshold: 8 → 7 (ISO/NPF-based)
-  • min_area: 10 → 3 (star trail-based)
-  • min_line_score: 80.0 → 30.0 (meteor trail-based)
-
-============================================================
-```
-
----
+The report lists the heuristic quality score and parameter changes. In the example with equivalent 24 mm, ISO1600, 5 s, pitch≈3.30 μm, and width 5240, defaults 8/10/80 become 7/3/30. Explicit CLI threshold values are retained individually. Values set only in a configuration file are not marked as explicit CLI thresholds by the auto-parameter flags and can be replaced. Current preservation checks look for separate option tokens: use `--diff-threshold 8`. The `--diff-threshold=8` form is not recognized by these auto-parameter preservation flags.
 
 ## 9. Future Enhancements
 
 ### 9.1 Implemented in v1.5.x
 
-| Feature | Description |
-|---------|-------------|
-| Sensor Type Presets | Unified sensor configuration |
-| Medium Format Support | MF44X33, MF54X40 presets |
-| Sensor Override Validation | Misconfiguration warnings |
-| Fisheye Lens Correction | Equisolid projection compensation |
-
-See [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]] for details.
+Sensor presets, sub-1.0 crop factors, override warnings, and fisheye estimate adjustments are described in [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]].
 
 ### 9.2 Planned for Future Versions
 
-- **Camera Model Database**: Automatic sensor detection from camera model
-- **Per-Image Adaptation**: Dynamic parameter adjustment for varying conditions
-- **Declination Support**: GPS-based accurate star trail estimation
-- **Machine Learning Integration**: Learned optimal parameter combinations
-
----
+Possible improvements include camera-specific sensor data, per-image adaptation, pointing/plate-solving-based declination, physically calibrated lens projections, and learned parameter selection. These are directions for evaluation, not a promise of scheduled implementation.
 
 ## 10. Summary
 
-v1.4 established physics-based parameter optimization through:
-
-1. **EXIF Metadata Extraction**: Multi-strategy approach for RAW file compatibility
-2. **NPF Rule Integration**: Scientific exposure time assessment
-3. **Star Trail Physics**: Earth rotation-based trail estimation
-4. **Meteor Speed Physics**: 3× speed factor for meteor trail prediction
-5. **Shooting Quality Score**: Comprehensive condition assessment
-6. **Parameter Optimization**: Physics-informed threshold tuning
-
-This scientific foundation enables more accurate and reliable meteor detection across diverse camera systems and shooting conditions.
-
----
+Metadata makes parameter setup explicit. NPF and approximate star motion provide useful proxies, while ISO, area, and 3× trail factors remain heuristics. Missing metadata, resolution conventions, focal-length conventions, and fisheye approximations must be considered when interpreting recommended thresholds.
 
 ## References
 
 ### NPF Rule
 
-1. Michaud, F. (2016). "La Règle NPF." Société Astronomique du Havre. https://sahavre.fr/wp/regle-npf-rule/
-
-2. Michaud, F. (2017). "Les coulisses de la règle NPF." https://sahavre.fr/wp/les-coulisses-de-la-regle-npf/
-
-3. National Parks at Night. "The New Rule for Shooting the Sharpest Stars in the Sky." https://www.nationalparksatnight.com/blog/2019/4/13/new-rule-for-shooting-the-sharpest-stars-in-the-sky
+- [Michaud — La Règle NPF](https://sahavre.fr/wp/regle-npf-rule/)
+- [Michaud — Les coulisses de la règle NPF](https://sahavre.fr/wp/les-coulisses-de-la-regle-npf/)
 
 ### Astronomical Physics
 
-4. Earth's Sidereal Rotation
-   - Sidereal day: 23h 56m 4s
-   - Rotation rate: 15°/hour = 0.00417°/second
-
-5. Meteor Physics
-   - Entry velocity: 11-72 km/s
-   - Typical altitude: 80-120 km
-   - Angular velocity varies with trajectory and distance
+The stellar and hypothetical meteor calculations are defined in sections 4–5. They should not be treated as measured distributions of meteor speed or altitude. Source implementation: [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/utils.py).
 
 ### Related Documents
 
-- [[Technical Processing Overview|Technical Processing Overview]] — Complete algorithm documentation
-- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]] — Auto-parameter estimation methodology
-- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]] — Sensor presets and fisheye correction
+- [[Technical Processing Overview|Technical Processing Overview]]
+- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
+- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
+
+- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/image_io.py)
+- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/detect_meteors_cli.py)
 
 ---
 
-*Document Version: 2.1*  
-*Last Updated: 2025-12-29*  
-*Software Version: 1.6.6*
+Last reviewed: 2026-10-06 · Software version: 1.6.10

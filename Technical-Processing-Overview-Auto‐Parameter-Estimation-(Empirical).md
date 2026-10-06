@@ -1,651 +1,430 @@
 # Technical Processing Overview: Auto-Parameter Estimation (Empirical)
 
+[[日本語|Technical Processing Overview Auto‐Parameter Estimation (Empirical) (日本語)]]
+
+
+
 ## Auto-Parameter Estimation Extensions
 
 ### Abstract
 
-Version 1.3 introduced comprehensive auto-parameter estimation capabilities, extending the initial ``diff_threshold`` estimation to include ``min_area`` and ``min_line_score`` parameters. This document describes the statistical methods, physical rationale, and implementation details for each estimation algorithm. These image-based empirical approaches laid the foundation for the physics-based NPF Rule optimization introduced in v1.4.
-
-For the complete system architecture, see [[Technical Processing Overview|Technical Processing Overview]].
-
----
+Version 1.3 extended image-based estimation to contour area and line score. The functions remain the fallback when the CLI cannot obtain the metadata needed to compute an NPF recommendation. They supply initial settings from sample differences, bright-contour sizes, and image dimensions. This page distinguishes implemented heuristics from general physical laws. For the full pipeline, see [[Technical Processing Overview|Technical Processing Overview]].
 
 ## 1. Introduction
 
 ### 1.1 Motivation
 
-Prior to v1.3, users needed to manually specify detection parameters based on their equipment and observing conditions. This required iterative experimentation and domain expertise. The auto-parameter estimation system addresses this by deriving optimal parameters directly from the input images.
+Manual tuning can require repeated runs. Image-based estimates give a reproducible starting point without requiring lens metadata. They are not guaranteed optimal for every scene, and a short initial sample may not represent a changing night sky.
 
 ### 1.2 Estimation Strategy
 
-The estimation system employs a three-phase approach:
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                     AUTO-PARAMETER ESTIMATION PIPELINE                      │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-     ┌──────────────────────────────────────────────────────────────────┐
-     │                    Sample Images (3-5 frames)                    │
-     └──────────────────────────────────┬───────────────────────────────┘
-                                        │
-         ┌──────────────────────────────┼──────────────────────────────┐
-         │                              │                              │
-         ▼                              ▼                              ▼
-┌─────────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
-│ PHASE 1             │    │ PHASE 2             │    │ PHASE 3             │
-│ diff_threshold      │    │ min_area            │    │ min_line_score      │
-├─────────────────────┤    ├─────────────────────┤    ├─────────────────────┤
-│                     │    │                     │    │                     │
-│ Input:              │    │ Input:              │    │ Input:              │
-│  • Frame differences│    │  • Sample images    │    │  • Image dimensions │
-│  • ROI mask         │    │  • ROI mask         │    │  • Focal length     │
-│                     │    │  • diff_threshold   │    │    (optional)       │
-│ Method:             │    │                     │    │                     │
-│  • 98th percentile  │    │ Method:             │    │ Method:             │
-│  • Mean + 1.5σ      │    │  • Star detection   │    │  • Diagonal-based   │
-│  • Median × 3       │    │  • Size distribution│    │  • FOV adjustment   │
-│                     │    │  • 75th %ile × 2.0  │    │  • 2.5% coefficient │
-│ Range: [3, 25]      │    │                     │    │                     │
-│                     │    │ Range: [3, 50]      │    │ Range: [40, 150]    │
-└──────────┬──────────┘    └──────────┬──────────┘    └──────────┬──────────┘
-           │                          │                          │
-           └──────────────────────────┼──────────────────────────┘
-                                      │
-                                      ▼
-                    ┌─────────────────────────────────┐
-                    │    Optimized Detection Params   │
-                    │  • diff_threshold: 3-25         │
-                    │  • min_area: 3-50 pixels²       │
-                    │  • min_line_score: 40-150       │
-                    └─────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ INITIAL SAMPLES                                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Analysis images + selected sky ROI                                                     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+              ┌──────────────────────────────┴──────────────────────────────┐
+              ▼                              ▼                              ▼
+┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
+│ NOISE                    │   │ BRIGHT CONTOURS          │   │ GEOMETRY                 │
+├──────────────────────────┤   ├──────────────────────────┤   ├──────────────────────────┤
+│ Up to 5 files            │   │ Up to 3 files            │   │ Binned width/height      │
+│ Adjacent differences     │   │ ROI brightness P98       │   │ Diagonal x 0.025         │
+│ min(P98,mean+1.5*SD,     │   │ Areas in [2,100]         │   │ Optional f / 50          │
+│     3 x median)          │   │ 2 x area P75             │   │ clip to [40,150]         │
+│ SD = std. deviation      │   │ floor 10, clip [8,50]    │   │                          │
+│ clip to [3,18]           │   │                          │   │                          │
+└──────────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
+              │                              │                              │
+              └──────────────────────────────┬──────────────────────────────┘
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ STARTING PARAMETERS                                                                    │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ diff_threshold              min_area               min_line_score                      │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 1**: Auto-parameter estimation pipeline. Three phases analyze sample images to estimate optimal detection parameters: diff_threshold (noise analysis), min_area (star size distribution), and min_line_score (image geometry).
+**Figure 1. Three image-based estimators**
+
+**Diagram notes.** Three complementary estimators. Difference estimation uses up to five initial files, with at least two successfully loaded. It selects the minimum of integer P98, mean+1.5σ, and 3×median, clamped to [3, 18]. Too few valid samples return the default threshold 8.
 
 ### 1.3 Design Philosophy
 
-The estimation algorithms share common design principles:
-
-1. **Sensitivity-first**: Prefer lower thresholds to avoid missed detections
-2. **Robust statistics**: Use percentiles rather than moments to handle outliers
-3. **Empirical validation**: All formulas derived from real meteor detection data
-4. **Graceful degradation**: Apply sensible defaults when estimation fails
-
----
+Lower thresholds favor sensitivity but may increase false positives. Percentiles reduce dependence on extreme values; they do not make every distribution robust or imply a specific noise law. Numeric coefficients are tuning choices reflected in source and tests. Loading failures and insufficient samples use defaults, but an empty or unsuitable ROI is not guaranteed to be handled by every estimation function.
 
 ## 2. Automatic min_area Estimation
 
 ### 2.1 Purpose
 
-The ``min_area`` parameter specifies the minimum contour area (in pixels²) required for a candidate to be considered. This filter eliminates single-pixel noise and small artifacts while preserving meteor trails.
-
-The key insight is that **meteors produce motion-blurred trails larger than point-source stars**. By measuring the star size distribution, we can set a threshold that excludes stars while capturing meteors.
+`min_area` is a strict lower bound on contour polygon area in binned-image pixels². Small structures are rejected. Bright contours in sample images act as a size reference; the routine does not verify that every sampled contour is a star or that every meteor is larger than those contours.
 
 ### 2.2 Algorithm Overview
 
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 1. Load samples                                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Up to 3 files; failed loads skipped                                                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 2. Bright foreground within ROI                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ ROI pixels >= 100? -> brightness threshold = P98                                       │
+│ Threshold image -> uint8 mask AND ROI -> external contours                             │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 3. Select reference sizes                                                              │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Keep 2 <= contourArea <= 100 (pixels^2)                                                │
+│ Retained contours >= 10? NO -> return default 10                                       │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 4. Calculate area threshold                                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ YES -> twice the 75th percentile of retained contour areas                             │
+│ max(int(2 x P75), 10) -> clip [8,50] -> min_area                                       │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                       min_area ESTIMATION ALGORITHM                         │
-└─────────────────────────────────────────────────────────────────────────────┘
 
-  Sample Images                Star Detection               Size Distribution
- ┌─────────────┐             ┌─────────────┐              ┌─────────────────┐
- │ ★  ★    ★   │             │ ●  ●    ●   │              │ Frequency       │
- │    ★  ★     │  ────────▶  │    ●  ●     │  ────────▶   │    ▓            │
- │  ★      ★   │  98th %ile  │  ●      ●   │  Contour     │   ▓▓▓           │
- │     ★   ★   │  threshold  │     ●   ●   │  Analysis    │  ▓▓▓▓▓▓         │
- └─────────────┘             └─────────────┘              │ ▓▓▓▓▓▓▓▓▓       │
-                                                          └──┬──────────────┘
-                                                             │
-                                    ┌────────────────────────┘
-                                    │
-                                    ▼
-                    ┌───────────────────────────────┐
-                    │  75th Percentile × 2.0        │
-                    │                               │
-                    │  Star: ~5 pixels² (typical)   │
-                    │  ──────────────────────────   │
-                    │  Meteor: >10 pixels² (motion) │
-                    │                               │
-                    │  min_area = max(P75×2, 10)    │
-                    └───────────────────────────────┘
-```
+**Figure 2. Bright-contour area estimation**
 
-**Figure 2**: min_area estimation algorithm. Stars are detected using a 98th percentile brightness threshold, and the 75th percentile of star areas multiplied by 2.0 yields the minimum contour area for meteor candidates.
+Load up to three files → determine ROI brightness P98 → threshold the full image and apply ROI → extract external contours → retain areas in [2, 100] → require at least ten retained contours → compute twice P75 → enforce default floor 10 → clamp to [8, 50].
+
+**Diagram notes.** The area-estimation sequence. `diff_threshold` is accepted by the function signature but is not used in the current calculation.
 
 ### 2.3 Implementation
 
+The following executable excerpt operates on already-loaded samples. The production function additionally limits sample count, catches loading failures, and prints statistics.
+
 ```python
-def estimate_min_area_from_samples(files, roi_mask, diff_threshold, sample_size=3):
-    """
-    Estimate optimal min_area from star size distribution.
-    
-    The algorithm detects stars in sample images and measures their areas.
-    Since meteors are motion-blurred, they produce larger contours than
-    point-source stars. The threshold is set above the star distribution.
-    
-    Args:
-        files: List of RAW file paths
-        roi_mask: Binary mask defining the region of interest
-        diff_threshold: Previously estimated difference threshold
-        sample_size: Number of images to analyze (default: 3)
-    
-    Returns:
-        Estimated min_area value (pixels²)
-    """
-    all_star_areas = []
-    
-    # 1. Load sample images
-    samples = [load_and_bin_raw_fast(files[i]) for i in range(sample_size)]
-    
-    # 2. Detect stars using bright pixel threshold
-    for img in samples:
-        roi_pixels = img[roi_mask == 255]
-        threshold = np.percentile(roi_pixels, 98)  # Top 2% brightness
-        _, star_mask = cv2.threshold(img, int(threshold), 255, cv2.THRESH_BINARY)
-        
-        # 3. Find and filter star contours
-        contours, _ = cv2.findContours(star_mask, cv2.RETR_EXTERNAL, 
-                                        cv2.CHAIN_APPROX_SIMPLE)
-        for cnt in contours:
-            area = cv2.contourArea(cnt)
-            if 2.0 <= area <= 100.0:  # Filter noise and artifacts
-                all_star_areas.append(area)
-    
-    # 4. Calculate robust statistic
-    p75 = np.percentile(all_star_areas, 75)
-    
-    # 5. Estimate min_area
-    estimated = int(p75 * 2.0)
-    estimated = max(estimated, DEFAULT_MIN_AREA)  # Ensure minimum
-    estimated = np.clip(estimated, 3, 50)
-    
-    return estimated
+import cv2
+import numpy as np
+
+def estimate_area_from_loaded_samples(samples, roi_mask):
+    areas = []
+    for image in samples:
+        roi_pixels = image[roi_mask == 255]
+        if len(roi_pixels) < 100:
+            continue
+        threshold = int(np.percentile(roi_pixels, 98))
+        _, mask = cv2.threshold(image, threshold, 255, cv2.THRESH_BINARY)
+        mask = cv2.bitwise_and(mask.astype(np.uint8), roi_mask)
+        contours, _ = cv2.findContours(
+            mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        for contour in contours:
+            area = cv2.contourArea(contour)
+            if 2.0 <= area <= 100.0:
+                areas.append(area)
+    if len(areas) < 10:
+        return 10
+    return int(np.clip(max(int(np.percentile(areas, 75) * 2), 10), 8, 50))
 ```
 
 ### 2.4 Design Decisions
 
-#### 2.4.1 Star Detection Threshold (98th Percentile)
+#### 2.4.1 Star Detection Threshold (98 th Percentile)
 
-The 98th percentile brightness threshold selects only the brightest 2% of pixels within the ROI:
-
-| Percentile | Selected Content | Rationale |
-|------------|-----------------|-----------|
-| 50th | Sky background + noise | Too much noise |
-| 90th | Faint stars + some noise | Still noisy |
-| 98th | Bright stars only | Optimal balance |
-| 99.9th | Only brightest stars | Too few samples |
+The ROI’s 98 th brightness percentile selects a bright tail of the sampled image. It avoids choosing a fixed intensity for all cameras, but saturation, light pollution, and clouds can alter the selected contours. It is not the frame-difference threshold.
 
 #### 2.4.2 Size Filtering (2-100 pixels²)
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    CONTOUR SIZE CLASSIFICATION                  │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                 │
-│  < 2 pixels²    │  Single-pixel noise, hot pixels               │
-│                 │  → REJECT (not reliable star measurement)     │
-│                                                                 │
-│  2-100 pixels²  │  Actual stars (typical range for binned img)  │
-│                 │  → ACCEPT (use for statistics)                │
-│                                                                 │
-│  > 100 pixels²  │  Large artifacts (clouds, light leaks)        │
-│                 │  → REJECT (would skew statistics)             │
-│                                                                 │
-└─────────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ CONTOUR AREA (binned-image pixels^2)                                                   │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Area < 2             -> omit tiny contours                                             │
+│ 2 <= area <= 100     -> retain for size statistics                                     │
+│ Area > 100           -> omit large contours                                            │
+│                                                                                        │
+│ Retained contours can still include artifacts.                                         │
+│ Contour polygon area is not the foreground-pixel count.                                │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 3**: Contour size classification for star detection. The 2-100 pixels² range captures actual stars while filtering noise and artifacts.
+**Figure 3. Size filtering is a reference selection, not star identification**
 
-#### 2.4.3 75th Percentile × 2.0 Formula
+Contours below 2 or above 100 pixels² are omitted from size statistics. This suppresses tiny and large structures; it does not prove that the remaining objects are stars. A contour area is not interchangeable with a count of bright pixels.
 
-The formula balances several considerations:
+#### 2.4.3 75 th Percentile × 2.0 Formula
 
-**Why 75th percentile (not median)?**
-- More robust than median against small faint stars
-- Represents "typical large star" in the distribution
-- Less affected by detection threshold variations
+$$
+A_{min}=\operatorname{clip}(\max(\lfloor 2P_{75}\rfloor,10),8,50).
+$$
 
-**Why factor of 2.0?**
-- Meteors are motion-blurred, producing elongated trails
-- A 5-pixel star becomes a 10+ pixel meteor trail
-- Provides safety margin for varying meteor speeds
-
-**Mathematical basis:**
-
-For a star (point source):
-
-$$A_{star} \approx \pi r^2$$
-
-For a meteor (motion blur):
-
-$$A_{meteor} \approx \pi r^2 + L \times w$$
-
-where $L$ = trail length, $w$ = trail width. For typical meteors: $L \times w > \pi r^2$, so meteor area is typically $> 2 \times$ star area.
+P75 represents the larger portion of selected contours; twice that value sets a conservative size filter. Neither the percentile nor the multiplier is a physical constant. An idealized swept point-spread footprint has area roughly $\pi r^2+Lw$, but brightness thresholding and opening determine the measured contour, so this expression cannot guarantee a 2× area ratio.
 
 ### 2.5 Statistical Validation
 
-**Test Configuration:**
-- Camera: Olympus OM-1 (Micro Four Thirds)
-- Lens: 24mm f/2.8
-- ISO: 1600
-- Exposure: 5 seconds
-
-**Results:**
-
-```
-Sample Analysis:
-  Images analyzed: 3
-  Stars detected: 266 (after size filtering)
-
-Size Distribution:
-┌────────────────────────────────────────┐
-│  Statistic      │  Value (pixels²)     │
-├────────────────────────────────────────┤
-│  Minimum        │  2.0                 │
-│  Median         │  3.0                 │
-│  Mean           │  4.8                 │
-│  75th %ile      │  5.0                 │
-│  90th %ile      │  10.0                │
-│  Maximum        │  98.0                │
-└────────────────────────────────────────┘
-
-Estimation Process:
-  Step 1: P75 = 5.0 pixels²
-  Step 2: P75 × 2.0 = 10.0 pixels²
-  Step 3: max(10.0, 10) = 10
-  Step 4: clip(10, 3, 50) = 10 ✓
-
-Detection Result: 2/2 actual meteors detected
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Illustrative sampled distribution                                                      │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Suppose at least 10 accepted contours; area P75 = 5 pixels^2                           │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Compute                                                                                │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ int(2 x 5) = 10 -> max(10, default 10) = 10                                            │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Range guard                                                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ clip(10, 8, 50) = 10                                                                   │
+│ P75 below 5 still yields at least 10 with the default floor                            │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
----
+**Figure 4. Area arithmetic: illustrative P75, not an accuracy benchmark**
+
+For an illustrative P75 area of 5 pixels², twice P75 is 10, the default floor remains 10, and clamping leaves 10. Smaller P75 values still produce at least 10 with the current default. This arithmetic example is not a labeled-data accuracy evaluation. Historical counts of sampled stars and “2/2” detections require traceable data and settings before they can support a validation claim.
 
 ## 3. Automatic min_line_score Estimation
 
 ### 3.1 Purpose
 
-The ``min_line_score`` parameter defines the minimum total Hough line segment length required for meteor classification. This filter ensures that candidates exhibit sufficient linear structure.
-
-The estimation leverages the relationship between **image geometry** and **expected meteor trail length**: longer focal lengths produce longer apparent trails, while wider fields of view compress trails.
+The line-score threshold limits acceptance based on summed Hough segment lengths. Image diagonal supplies a resolution-dependent starting scale. Focal-length scaling is an optional heuristic; because the score can include overlapping lines, it is not a direct measurement of one meteor’s length.
 
 ### 3.2 Algorithm Overview
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    min_line_score ESTIMATION ALGORITHM                      │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-        Image Dimensions              Diagonal Calculation
-       ┌───────────────┐             ┌─────────────────────────┐
-       │               │             │                         │
-       │   W pixels    │             │  D = √(W² + H²)         │
-       │ ┌───────────┐ │             │                         │
-       │ │           │H│  ────────▶  │  Example:               │
-       │ │           │ │             │  2620×1956 → D = 3270   │
-       │ └───────────┘ │             │                         │
-       └───────────────┘             └────────────┬────────────┘
-                                                  │
-                                                  ▼
-                                     ┌─────────────────────────┐
-                                     │  Base Score = D × 0.025 │
-                                     │  (2.5% of diagonal)     │
-                                     └────────────┬────────────┘
-                                                  │
-                    ┌─────────────────────────────┼─────────────────────────┐
-                    │                             │                         │
-                    ▼                             ▼                         │
-         ┌──────────────────┐         ┌──────────────────┐                  │
-         │ No focal length  │         │ Focal length     │                  │
-         │ specified        │         │ specified        │                  │
-         ├──────────────────┤         ├──────────────────┤                  │
-         │                  │         │                  │                  │
-         │ score = base     │         │ factor = f/50    │                  │
-         │                  │         │ score = base × f │                  │
-         │                  │         │                  │                  │
-         └────────┬─────────┘         └────────┬─────────┘                  │
-                  │                            │                            │
-                  └────────────┬───────────────┘                            │
-                               │                                            │
-                               ▼                                            │
-                  ┌─────────────────────────┐                               │
-                  │  clip(score, 40, 150)   │                               │
-                  └─────────────────────────┘                               │
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ BINNED IMAGE GEOMETRY                                                                  │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ W = 2620 px, H = 1956 px                                                               │
+│ Diagonal D = sqrt(W^2 + H^2) = 3269.61 px                                              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ BASE SCALE                                                                             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ B = D x 0.025 = 81.74                                                                  │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ OPTIONAL FOCAL SCALE                                                                   │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ No focal value: k = 1                                                                  │
+│ Supplied equivalent focal f: k = f / 50                                                │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ FINAL THRESHOLD                                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ min_line_score = clip(B x k, 40, 150)                                                  │
+│ 24 mm: 81.74 x 0.48 = 39.24 -> 40.0                                                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 4**: min_line_score estimation algorithm. The image diagonal determines the base score (2.5% coefficient), with optional focal length adjustment for field of view effects.
+**Figure 5. Image geometry to line-score threshold**
+
+$$
+D=\sqrt{W^2+H^2},\quad B=0.025D,\quad S_{min}=\operatorname{clip}(Bk,40,150),
+$$
+
+where $k=f/50$ if focal length is supplied, otherwise $k=1$. W and H are binned dimensions.
+
+**Diagram notes.** Geometry-based estimation, with focal scaling before clamping.
 
 ### 3.3 Implementation
 
 ```python
-def estimate_min_line_score_from_image(image_shape, focal_length_mm=None):
-    """
-    Estimate optimal min_line_score from image geometry.
-    
-    The algorithm uses the image diagonal as a proxy for potential
-    meteor trail length. Focal length adjustment accounts for the
-    field of view effect on apparent trail length.
-    
-    Args:
-        image_shape: Tuple of (height, width) in pixels
-        focal_length_mm: Optional focal length in millimeters
-    
-    Returns:
-        Estimated min_line_score value
-    """
-    # 1. Calculate image diagonal
+import math
+
+def estimate_line_score(image_shape, focal_length_mm=None):
     height, width = image_shape
-    diagonal = sqrt(width**2 + height**2)
-    
-    # 2. Apply base coefficient (2.5% of diagonal)
-    base_score = diagonal * 0.025
-    
-    # 3. Optional: Adjust for focal length
+    score = math.hypot(width, height) * 0.025
     if focal_length_mm:
-        focal_factor = focal_length_mm / 50.0
-        adjusted_score = base_score * focal_factor
-    else:
-        adjusted_score = base_score
-    
-    # 4. Clamp to reasonable range
-    estimated = np.clip(adjusted_score, 40.0, 150.0)
-    
-    return estimated
+        score *= focal_length_mm / 50.0
+    return max(40.0, min(150.0, score))
 ```
 
 ### 3.4 Mathematical Foundation
 
 #### 3.4.1 Image Diagonal Relationship
 
-The image diagonal provides a scale-independent measure of image size:
-
-$$D = \sqrt{W^2 + H^2}$$
-
-| Resolution | Diagonal (pixels) | Base Score (2.5%) |
-|-----------|-------------------|-------------------|
-| 2620×1956 | 3,270 | 81.7 |
-| 4000×3000 | 5,000 | 125.0 |
-| 6000×4000 | 7,211 | 180.3 → 150 (clamped) |
-| 8000×6000 | 10,000 | 250.0 → 150 (clamped) |
+| W×H | Diagonal (px) | Unscaled base / clamped score |
+| --- | --- | --- |
+| 2620×1956 | 3269.61 | 81.74 |
+| 4000×3000 | 5000.00 | 125.00 |
+| 6000×4000 | 7211.10 | 180.28 → 150 |
+| 8000×6000 | 10000.00 | 250.00 → 150 |
 
 #### 3.4.2 Base Coefficient Derivation (2.5%)
 
-The 2.5% coefficient was derived empirically from real meteor detection data:
-
-```
-Reference Data:
-  Camera: Olympus OM-1
-  Resolution: 2620×1956 pixels (after binning)
-  Diagonal: 3270 pixels
-
-Observed Meteor Scores:
-  Meteor 1: 114.4 (confirmed)
-  Meteor 2: 126.8 (confirmed)
-
-Working Backward:
-  Default threshold: 80.0
-  Ratio: 80.0 / 3270 = 2.45%
-  Rounded: 2.5% (for computational stability)
-
-Validation:
-  2.5% × 3270 = 81.7 ≈ 80.0 ✓
-  Both meteors well above threshold ✓
-```
-
-**Physical interpretation:**
-- Meteors typically traverse 2-5% of the image diagonal
-- The 2.5% coefficient captures the lower bound
-- Ensures detection of shorter/fainter meteors
+The source records a reduction from 4% to 2.5% based on detection feedback. For a 3269.61-pixel diagonal, the default score 80 is about 2.45%. This explains the scale of the choice; it does not establish that meteors generally span 2–5% of an image or that shorter trails are always detected.
 
 #### 3.4.3 Focal Length Physics
 
-The field of view (FOV) relationship explains why focal length affects apparent trail length:
-
+```text
+┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
+│ WIDE ANGLE: 14 mm                      │      │ LONGER FOCAL: 50 mm                    │
+├────────────────────────────────────────┤      ├────────────────────────────────────────┤
+│ 36 mm-wide sensor                      │      │ Same sensor/resolution                 │
+│ FOV about 104 degrees                  │      │ FOV about 40 degrees                   │
+│                                        │      │                                        │
+│ +-------------------+                  │      │ +-------------------+                  │
+│ |    --             |                  │      │ |    --------       |                  │
+│ |                   |                  │      │ |                   |                  │
+│ +-------------------+                  │      │ +-------------------+                  │
+│ Shorter central                        │      │ Longer central                         │
+│ pixel displacement                     │      │ pixel displacement                     │
+└────────────────────────────────────────┘      └────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ SAME ANGULAR MOTION, CENTRAL FIELD                                                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Schematic, not a predicted meteor length. Fisheye uses another mapping.                │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-                    Wide-Angle (14mm)                Telephoto (50mm)
-                   ┌─────────────────┐              ┌─────────────────┐
-                   │                 │              │                 │
-    Meteor ───────▶│  ╲              │              │      ╲          │
-    Path           │   ╲  Short      │              │       ╲  Long   │
-                   │    ╲  trail     │              │        ╲ trail  │
-                   │                 │              │         ╲       │
-                   └─────────────────┘              └─────────────────┘
-                   
-                   Large FOV (~104°)                Narrow FOV (~40°)
-                   Meteor crosses small             Meteor crosses large
-                   fraction of frame                fraction of frame
-```
 
-**FOV Formula:**
+**Figure 6. The same angular motion at different focal lengths**
 
-$$\text{Horizontal FOV} \approx 2 \times \arctan\left(\frac{\text{sensor}_{\text{width}}}{2 \times f}\right)$$
+For a rectilinear lens, horizontal FOV is
 
-**Focal Length Examples (35mm full-frame):**
+$$
+2\arctan(s/(2 f)),
+$$
 
-| Focal Length | FOV | Trail Relative Length |
-|-------------|-----|----------------------|
-| 14mm | ~104° | Short (wide view) |
-| 24mm | ~74° | Moderate |
-| 35mm | ~54° | Standard |
-| 50mm | ~40° | Baseline (1.0×) |
-| 85mm | ~24° | Long (narrow view) |
+with sensor width s and actual focal length f. At a fixed sensor/resolution, a longer focal length generally increases pixel displacement for the same central angular motion. For a 36 mm-wide sensor: 14 mm ≈104°, 24 mm ≈74°, 35 mm ≈54°, 50 mm ≈40°, and 85 mm ≈24°. This formula does not model fisheye projection.
 
 #### 3.4.4 Adjustment Factor
 
-The focal length adjustment normalizes to a 50mm baseline:
-
-$$\text{focal}_{\text{factor}} = \frac{f}{50}$$
-
-| Focal Length | Factor | Effect on Threshold |
-|-------------|--------|---------------------|
-| 14mm | 0.28 | Reduce to 28% (shorter trails expected) |
-| 24mm | 0.48 | Reduce to 48% |
-| 35mm | 0.70 | Reduce to 70% |
-| 50mm | 1.00 | Baseline (no change) |
-| 85mm | 1.70 | Increase to 170% (longer trails expected) |
-| 135mm | 2.70 | Increase to 270% → clamped to 150 |
+The implemented f/50 factors are 0.28 (14 mm), 0.48 (24 mm), 0.70 (35 mm), 1.00 (50 mm), 1.70 (85 mm), and 2.70 (135 mm), applied before the [40, 150] limits. These are threshold multipliers, not exact FOV ratios. The CLI describes `--focal-length` as 35 mm-equivalent focal length; do not confuse f/50 here with the separate sensor crop-factor option.
 
 ### 3.5 Clamp Range Rationale
 
 #### Lower Bound (40.0)
 
-- Ensures minimum detection sensitivity
-- Prevents false positives from very short line segments
-- Derived from minimum detectable meteor trail length
-- Applies to ultra-wide lenses where trails are compressed
+A floor of 40 prevents the geometry estimate from becoming arbitrarily small. It excludes weak linear structure but can also reject a real short or faint trail.
 
 #### Upper Bound (150.0)
 
-- Prevents excessive thresholds that miss real meteors
-- Maintains reasonable sensitivity for telephoto lenses
-- Validated with 85-135mm lens scenarios
-- Accounts for slower/fainter meteors at any focal length
+A ceiling of 150 prevents large images or focal-length factors from producing arbitrarily high thresholds. These bounds are tuning safeguards, not proven optical detection limits.
 
 ### 3.6 Real-World Validation
 
-**Test Case: Olympus OM-1, 24mm f/2.8, ISO 1600**
-
-**Without focal length specification:**
-```
-Input:
-  Image dimensions: 2620×1956 pixels
-  Focal length: Not specified
-
-Calculation:
-  Diagonal = √(2620² + 1956²) = 3270 pixels
-  Base score = 3270 × 0.025 = 81.7
-  Final (no adjustment) = 81.7
-
-Validation:
-  Actual meteor scores: 114.4, 126.8
-  Margin above threshold: ~40%
-  Result: 2/2 detected ✓
-```
-
-**With focal length specification (24mm):**
-```
-Input:
-  Image dimensions: 2620×1956 pixels
-  Focal length: 24mm
-
-Calculation:
-  Diagonal = 3270 pixels
-  Base score = 3270 × 0.025 = 81.7
-  Focal factor = 24/50 = 0.48
-  Adjusted score = 81.7 × 0.48 = 39.2
-  Final (clamped) = 40.0
-
-Validation:
-  Actual meteor scores: 114.4, 126.8
-  Margin above threshold: ~185%
-  Result: 2/2 detected ✓ (with extra safety margin)
-```
-
----
+For 2620×1956, the unadjusted result is 81.74. Supplying 24 mm gives 39.24 before clamping and 40.0 after it. A line score of 114.4 or 126.8 exceeds either value, but score alone does not prove acceptance: a contour must also pass area and aspect-ratio tests. Use labeled samples to evaluate missed events and false candidates separately.
 
 ## 4. Focal Length Support
 
 ### 4.1 Command-Line Interface
 
 ```bash
-# Basic usage with auto-parameters
 python detect_meteors_cli.py --auto-params
-
-# With focal length specification
 python detect_meteors_cli.py --auto-params --focal-length 24
-
-# Focal length affects only min_line_score
-python detect_meteors_cli.py --auto-params --focal-length 14  # Ultra-wide
-python detect_meteors_cli.py --auto-params --focal-length 85  # Telephoto
 ```
+
+The second command supplies 24 mm equivalent focal length. When an NPF recommendation can be computed, it affects the metadata-based path instead of forcing the geometry estimator.
 
 ### 4.2 Parameter Interaction
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    FOCAL LENGTH PARAMETER INTERACTION                       │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-  --focal-length VALUE
-         │
-         ▼
-  ┌──────────────────────────────────────────────────────────────────────────┐
-  │                                                                          │
-  │   diff_threshold    │   NOT AFFECTED                                     │
-  │   (noise-based)     │   Depends on: frame differences, ISO, sensor       │
-  │                                                                          │
-  │   min_area          │   NOT AFFECTED                                     │
-  │   (star-based)      │   Depends on: star size distribution, PSF          │
-  │                                                                          │
-  │   min_line_score    │   MODIFIED by focal_factor = focal_length/50       │
-  │   (geometry-based)  │   Wide-angle → lower threshold                     │
-  │                     │   Telephoto → higher threshold                     │
-  │                                                                          │
-  └──────────────────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ --focal-length (35mm-equivalent mm)                                                    │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ EMPIRICAL PATH                      NPF / METADATA PATH                                │
+│ diff_threshold: sample differences   ISO + exposure + overshoot                        │
+│ min_area: sampled contour sizes      trail + focal + overshoot                         │
+│ min_line_score: diagonal x f/50       trail proxy + focal + exposure                   │
+│                                                                                        │
+│ Only line score changes directly with f in the empirical path.                         │
+│ In the NPF path, focal length can affect all three estimates.                          │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 5**: Focal length parameter interaction. Only min_line_score is affected by focal length specification; diff_threshold and min_area are derived from image statistics independent of optical configuration.
+**Figure 7. Where focal length affects parameter estimates**
+
+Within the empirical fallback, focal length directly changes only `min_line_score`; `diff_threshold` uses sampled differences and `min_area` uses sampled bright contours. In the NPF branch, focal length can affect all three settings. The two branches should not be conflated.
 
 ### 4.3 Expected Behavior by Lens Type
 
-| Lens Category | Focal Length | Factor | Typical Score | Primary Use Case |
-|--------------|-------------|--------|---------------|------------------|
-| Ultra-wide | 8-14mm | 0.16-0.28 | 40 (min) | All-sky cameras, meteor showers |
-| Wide-angle | 16-24mm | 0.32-0.48 | 40-50 | Meteor shower monitoring |
-| Standard | 28-35mm | 0.56-0.70 | 55-70 | General astrophotography |
-| Normal | 50mm | 1.00 | 80-100 | Baseline reference |
-| Short telephoto | 85-100mm | 1.70-2.00 | 135-150 | Radiant targeting |
-| Telephoto | 135mm+ | 2.70+ | 150 (max) | Specific object tracking |
-
----
+Wide-angle factors lower the line-score estimate, subject to the floor. Telephoto factors raise it, subject to the ceiling. Actual usefulness depends on resolution, field position, motion direction, brightness, and Hough segmentation; these factors do not predict every trail.
 
 ## 5. Path to Physics-Based Optimization
 
 ### 5.1 Limitations of Image-Based Estimation
 
-The v1.3 estimation system relies on **empirical image analysis**, which has inherent limitations:
-
-| Limitation | Description | Impact |
-|-----------|-------------|--------|
-| Camera-agnostic | No sensor-specific calibration | Suboptimal for extreme sensors |
-| ISO-unaware | ``diff_threshold`` doesn't adapt to noise level | May miss faint meteors at low ISO |
-| Exposure-unaware | ``min_area`` doesn't account for star trailing | May reject trailed stars as meteors |
-| Manual focal length | Requires user to specify lens characteristics | User burden, potential errors |
+Initial samples can contain foreground motion, clouds, unusually bright stars, or transients. A global diagonal-based score ignores aperture, exposure, ISO, projection, and local scale. The estimated settings should be checked against representative detections.
 
 ### 5.2 Vision for EXIF Integration
 
-Version 1.3 documented a roadmap for **EXIF metadata integration**, enabling:
-
-1. **Automatic focal length extraction** from RAW files
-2. **ISO-dependent threshold adjustment** for noise characteristics
-3. **Exposure-time corrections** for star trailing effects
-4. **Camera-specific calibration** profiles
+Metadata makes the optical setup explicit and permits exposure/trail heuristics. It does not replace image validation or make coefficients universally optimal. Per-image adaptation would be additional work beyond the current startup estimation.
 
 ### 5.3 Implementation Status
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                      EXIF INTEGRATION ROADMAP                               │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│   v1.3 (This Document)                                                      │
-│   ├── ✅ Manual --focal-length option                                       │
-│   ├── ✅ Geometry-based min_line_score estimation                           │
-│   └── 📋 EXIF integration planned                                           │
-│                                                                             │
-│   v1.4 (Implemented)                                                        │
-│   ├── ✅ Automatic EXIF metadata extraction                                 │
-│   ├── ✅ NPF Rule integration (physics-based)                               │
-│   ├── ✅ Star trail length calculation                                      │
-│   ├── ✅ Meteor trail estimation (3× star rate)                             │
-│   └── ✅ Shooting quality scoring                                           │
-│                                                                             │
-│   See: [[Technical Processing Overview v1.4 Additions]]                     │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ v1.3: IMAGE-BASED ESTIMATION                                                           │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Sample differences -> threshold                                                        │
+│ Bright-contour sizes -> area                                                           │
+│ Binned geometry + manual focal value -> line score                                     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ v1.4: METADATA-BASED HEURISTICS                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ EXIF + NPF recommendation + star-trail proxy                                           │
+│ ISO / exposure / focal / overshoot adjustments                                         │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ v1.5: SENSOR AND OPTICS SETUP                                                          │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Presets + override warnings + fisheye scalar estimates                                 │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ CURRENT BEHAVIOR                                                                       │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ No NPF recommendation? -> retain image-based fallback                                  │
+│ Estimates remain starting settings that need image review                              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 6**: EXIF integration roadmap. v1.3 introduced manual focal length support, while v1.4 implemented full EXIF extraction and NPF Rule-based physics optimization.
+**Figure 8. Estimation evolution and the fallback that remains**
 
----
+v1.4 added EXIF extraction, NPF assessment, star-trail estimates, and metadata-based threshold heuristics. v1.5 added sensor presets and fisheye estimate adjustments. The empirical estimators remain available as fallback. See [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] and [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]].
 
 ## 6. Summary
 
-Version 1.3 completed the auto-parameter estimation framework by introducing algorithms for ``min_area`` and ``min_line_score`` estimation:
-
-**min_area Estimation:**
-- Derives threshold from star size distribution
-- Uses 75th percentile × 2.0 formula
-- Exploits motion blur difference between stars and meteors
-- Range: [3, 50] pixels²
-
-**min_line_score Estimation:**
-- Based on image diagonal geometry
-- Optional focal length adjustment for FOV effects
-- Uses 2.5% coefficient derived from real meteor data
-- Range: [40, 150]
-
-These image-based empirical approaches provide robust parameter estimation without requiring external metadata. The subsequent v1.4 release built upon this foundation with physics-based NPF Rule optimization, leveraging EXIF metadata for even more accurate parameter tuning.
-
----
+Area estimation uses selected bright-contour sizes with P75×2, a default floor, and range limits. Line-score estimation uses image diagonal×0.025, optional focal scaling, and [40, 150] limits. These are reproducible starting heuristics with known assumptions, rather than validated physical predictions of meteor size.
 
 ## References
 
 ### Internal Documents
 
-1. [[Technical Processing Overview|Technical Processing Overview]] — Main system architecture and algorithms
-2. [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] — NPF Rule and EXIF metadata integration
-3. [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]] — Sensor presets and fisheye correction
+- [[Technical Processing Overview|Technical Processing Overview]]
+- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
+
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/pipeline.py)
+- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/detect_meteors_cli.py)
 
 ### Technical Background
 
-4. OpenCV Documentation. "Structural Analysis and Shape Descriptors." https://docs.opencv.org/
-
-5. Bradski, G. & Kaehler, A. (2008). *Learning OpenCV: Computer Vision with the OpenCV Library*. O'Reilly Media.
+- [OpenCV shape descriptors](https://docs.opencv.org/4.x/d3/dc0/group__imgproc__shape.html)
+- Bradski & Kaehler (2008), *Learning OpenCV*, O’Reilly Media.
 
 ---
 
-*Document Version: 2.1*  
-*Last Updated: 2025-12-29*  
-*Software Version: 1.6.6*
+Last reviewed: 2026-10-06 · Software version: 1.6.10

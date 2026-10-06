@@ -1,604 +1,448 @@
 # Technical Processing Overview: Meteor Detection Algorithm
 
+[[日本語|Technical Processing Overview (日本語)]]
+
+
+
 ## Abstract
 
-This document presents a comprehensive technical overview of the Detect Meteors CLI, an automated meteor detection system that employs computer vision techniques to identify meteor candidates from sequential RAW astronomical images. The system implements a multi-stage processing pipeline combining temporal differencing, morphological operations, Hough line detection, and geometric analysis. This overview describes the scientific foundations, algorithmic approaches, and OpenCV implementations underlying each processing stage, providing implementers with the conceptual framework necessary to understand and extend the system.
-
----
+Detect Meteors extracts candidate frames from sequential RAW photographs using absolute frame differences, binary masks, morphological opening, Hough line segments, and contour geometry. This page explains the default detector and its parameter-estimation paths. It documents algorithm behavior and assumptions; it does not establish recall, precision, or scientific identification of meteors.
 
 ## 1. Introduction
 
 ### 1.1 Problem Statement
 
-Meteor detection in astronomical imagery presents a challenging pattern recognition problem. Meteors appear as brief, linear transient phenomena lasting mere fractions of a second, requiring specialized algorithms to distinguish them from static celestial objects (stars, galaxies), sensor artifacts (hot pixels, cosmic ray hits), and other moving objects (satellites, aircraft).
+Meteor trails must be distinguished from stars, hot pixels, cosmic-ray artifacts, satellites, aircraft, and changing foreground or clouds. Trails are often approximately straight, but this feature is not unique to meteors. A short event commonly appears in one exposure; events spanning an exposure boundary and persistent trains are exceptions.
 
 ### 1.2 Approach
 
-This software implements a frame-differencing approach that exploits the fundamental temporal characteristic of meteors: they appear in exactly one frame of a time-lapse sequence while stars remain fixed. By computing absolute differences between consecutive frames, static objects effectively cancel out, leaving only transient signals.
+Absolute differencing highlights pixels that change between adjacent frames. Identical stationary backgrounds cancel; unregistered star motion, atmospheric changes, and camera movement remain. The detector identifies candidate structure in the difference mask, and the pipeline saves the current file for review. A previous-frame event may therefore also flag the following pair.
 
 ### 1.3 Document Scope
 
-This overview covers the **image processing algorithms** for meteor detection, from RAW loading through candidate classification. The document scope extends through v1.5.3, which introduced fisheye lens correction.
+The processing sequence comes from the default `HoughDetector`; alternative detector plugins can implement other algorithms. Historical additions remain grouped by their introduction: empirical estimation (v1.3), NPF/EXIF (v1.4), and sensor/fisheye support (v1.5). Current contracts and hook behavior are covered in the architecture pages.
 
-**Supplementary Documents — Image Processing**:
-
-The following documents provide detailed explanations of the image processing algorithms and physics-based parameter optimization:
-
-- **Auto‐Parameter Estimation (Empirical)**: Auto-parameter estimation (diff_threshold, min_area, min_line_score)
-- **Physics‐Based Optimization (NPF Rule)**: NPF Rule integration and EXIF metadata extraction
-- **Advanced Sensor & Optics Support**: Sensor presets, medium format support, fisheye lens correction
-
-**Supplementary Documents — Software Architecture**:
-
-Technical architecture topics (plugin system, internationalization, development toolchain) are documented separately:
-
-- **Plugin System Architecture**: Plugin architecture, ABC migration, and internationalization (i18n)
-- **Hook System Architecture**: Pipeline hook system, development toolchain modernization
-
-**Note regarding the Image Processing Additions (v1.3/v1.4/v1.5)**: These sections are deliberately detailed to serve as both a historical record of the algorithm's evolution and a tutorial for contributors. They explain not just how the code works, but why specific architectural decisions were made, evolving from statistical estimation to physics-based optimization.
-
----
+- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
+- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
+- [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
+- [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
 
 ## 2. System Architecture Overview
 
 ### 2.1 Processing Pipeline
 
-The detection algorithm follows a sequential multi-stage pipeline, where each stage progressively refines the candidate pool:
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                     DETECT METEORS CLI - PROCESSING PIPELINE                │
-└─────────────────────────────────────────────────────────────────────────────┘
-
- ┌─────────────────────┐
- │  RAW Image Files    │
- │  (ORF, CR2, ARW...) │
- └──────────┬──────────┘
-            │
-            ▼
- ┌──────────────────────────────────────────────────────────────────────────┐
- │ STAGE 1: RAW Loading & 2×2 Binning                                       │
- │ ┌──────────────────┐   ┌──────────────────┐                              │
- │ │  Bayer Pattern   │   │  Binned Output   │  • Memory: 4× reduction      │
- │ │  [G][R][G][R]    │   │                  │  • SNR: √4 = 2× improvement  │
- │ │  [B][G][B][G]    │──▶│  [█][█]          │  • Speed: 4× fewer pixels    │
- │ │  [G][R][G][R]    │   │  [█][█]          │                              │
- │ │  [B][G][B][G]    │   │                  │                              │
- │ └──────────────────┘   └──────────────────┘                              │
- └──────────────────────────────────┬───────────────────────────────────────┘
-                                    │
-                                    ▼
- ┌──────────────────────────────────────────────────────────────────────────┐
- │ STAGE 2: Temporal Differencing                                           │
- │                                                                          │
- │   Frame[t-1]         Frame[t]          Difference                        │
- │  ┌──────────┐      ┌──────────┐      ┌──────────┐                        │
- │  │    ★     │      │    ★     │      │          │  ★ Stars cancel        │
- │  │  ★   ★   │  ─   │  ★   ★   │  =   │   ╲      │  ╲ Meteor appears      │
- │  │     ★    │      │     ★ ╲  │      │    ╲     │                        │
- │  └──────────┘      └──────────┘      └──────────┘                        │
- │                                                                          │
- │  D(x,y) = |I₂(x,y) - I₁(x,y)|                                            │
- └──────────────────────────────────┬───────────────────────────────────────┘
-                                    │
-                                    ▼
- ┌──────────────────────────────────────────────────────────────────────────┐
- │ STAGE 3: Binarization & Thresholding                                     │
- │                                                                          │
- │   Difference Image      Binary Mask         Threshold Selection          │
- │  ┌──────────────┐     ┌──────────────┐     ┌──────────────────────┐      │
- │  │ ░░░▓▓░░░░░░░ │     │ ░░░██░░░░░░░ │     │ Manual: --diff-thr   │      │
- │  │ ░░░░▓▓░░░░░░ │ ──▶ │ ░░░░██░░░░░░ │     │ Auto:   --auto-params│      │
- │  │ ░░░░░▓▓░░░░░ │     │ ░░░░░██░░░░░ │     └──────────────────────┘      │
- │  └──────────────┘     └──────────────┘                                   │
- │                                                                          │
- │  M(x,y) = 255 if D(x,y) > τ, else 0                                      │
- └──────────────────────────────────┬───────────────────────────────────────┘
-                                    │
-                                    ▼
- ┌──────────────────────────────────────────────────────────────────────────┐
- │ STAGE 4: ROI Masking                                                     │
- │                                                                          │
- │   Binary Mask          ROI Polygon         Masked Result                 │
- │  ┌──────────────┐     ┌──────────────┐     ┌──────────────┐              │
- │  │ ░░░██░░░░░░░ │     │ ╱────────╲   │     │   ░██░░░░    │              │
- │  │ ░░░░██░░░░░░ │  ∧  │/   SKY    ╲  │  =  │   ░░██░░     │  Excludes    │
- │  │ ░██░░▓▓░░░░░ │     │────────────  │     │   ░░░░░░     │  foreground  │
- │  │ ░░░░░░░░░░░░ │     │  HORIZON     │     │              │              │
- │  └──────────────┘     └──────────────┘     └──────────────┘              │
- └──────────────────────────────────┬───────────────────────────────────────┘
-                                    │
-                                    ▼
- ┌──────────────────────────────────────────────────────────────────────────┐
- │ STAGE 5: Morphological Opening                                           │
- │                                                                          │
- │   Before Opening       3×3 Kernel          After Opening                 │
- │  ┌──────────────┐     ┌───────┐           ┌──────────────┐               │
- │  │ ░░░██░░•░░░░ │     │ 1 1 1 │           │ ░░░██░░░░░░░ │  • Hot pixel  │
- │  │ ░░░░██░░░░░░ │ ──▶ │ 1 1 1 │ ──▶       │ ░░░░██░░░░░░ │    removed    │
- │  │ ░░░░░██░░░░░ │     │ 1 1 1 │           │ ░░░░░██░░░░░ │               │
- │  └──────────────┘     └───────┘           └──────────────┘               │
- │                                                                          │
- │  Opening = Erosion followed by Dilation                                  │
- └──────────────────────────────────┬───────────────────────────────────────┘
-                                    │
-                                    ▼
- ┌──────────────────────────────────────────────────────────────────────────┐
- │ STAGE 6: Hough Line Transform                                            │
- │                                                                          │
- │   Binary Mask        Parameter Space       Detected Lines                │
- │  ┌──────────────┐    ┌──────────────┐     ┌──────────────┐               │
- │  │     ██       │    │     ╱╲       │     │     ─────    │               │
- │  │      ██      │ ─▶ │    ╱  ╲      │ ─▶  │   detected   │               │
- │  │       ██     │    │   ★ peak     │     │ line segment │               │
- │  └──────────────┘    │  (ρ, θ)      │     └──────────────┘               │
- │                      └──────────────┘                                    │
- │  Line Score = Σ segment_lengths                                          │
- └──────────────────────────────────┬───────────────────────────────────────┘
-                                    │
-                                    ▼
- ┌──────────────────────────────────────────────────────────────────────────┐
- │ STAGE 7: Contour Analysis & Shape Filtering                              │
- │                                                                          │
- │   Contour Detection      Bounding Box        Classification              │
- │  ┌──────────────┐      ┌──────────────┐     ┌──────────────────────┐     │
- │  │    ╭────╮    │      │ ┌──────────┐ │     │ Aspect Ratio = W/H   │     │
- │  │   ╱      ╲   │  ──▶ │ │  W       │ │ ──▶ │ Area = contour area  │     │
- │  │  ╱        ╲  │      │ │ H        │ │     │ Line Score = Σ lines │     │
- │  │ ╰──────────╯ │      │ └──────────┘ │     └──────────────────────┘     │
- │  └──────────────┘      └──────────────┘                                  │
- └──────────────────────────────────┬───────────────────────────────────────┘
-                                    │
-                                    ▼
- ┌──────────────────────────────────────────────────────────────────────────┐
- │ STAGE 8: Classification Decision                                         │
- │                                                                          │
- │   ┌─────────────────────────────────────────────────────────────┐        │
- │   │ IF (line_score > min_line_score)                            │        │
- │   │    AND (aspect_ratio > min_aspect_ratio)                    │        │
- │   │    AND (area > min_area)                                    │        │
- │   │ THEN → METEOR CANDIDATE                                     │        │
- │   │ ELSE → REJECT (star, noise, artifact)                       │        │
- │   └─────────────────────────────────────────────────────────────┘        │
- └──────────────────────────────────┬───────────────────────────────────────┘
-                                    │
-                                    ▼
-                        ┌─────────────────────┐
-                        │  Meteor Candidates  │
-                        │  (for human review) │
-                        └─────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ STAGE 1: RAW loading and 2 x 2 averaging                                               │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Sensor mosaic                 Analysis image                                           │
+│ R G R G                       a b                                                      │
+│ G B G B    average blocks ->  c d                                                      │
+│ R G R G                       uint16, one channel                                      │
+│ G B G B                       1/4 as many pixels                                       │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ STAGE 2: Absolute difference of adjacent frames (schematic pixels)                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Previous          Current           |current - previous|                               │
+│ * . . . . .       * . . . . .         . . . . . .                                      │
+│ . . . . . .       . # # # . .         . # # # . .                                      │
+│ . . . . . .       . # # # . .         . # # # . .                                      │
+│ . . . . . .       . # # # . .         . # # # . .                                      │
+│ * unchanged star cancels; moving stars can leave residuals                             │
+│ The sign is lost: a previous-frame trail also contributes                              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ STAGE 3: Threshold, then cast mask to uint8                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ D(x,y) > diff_threshold -> 255; otherwise -> 0                                         │
+│ Intensity differences -> binary foreground                                             │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ STAGE 4: Apply ROI mask                                                                │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Binary mask             Sky ROI polygon          Masked result                         │
+│ +--------------+         /------------\          +--------------+                      │
+│ |  ###         |        /     SKY      \         |  ###         |                      │
+│ |   ###        |       /                \        |   ###        |                      │
+│ |--------------|       ------------------        |--------------|                      │
+│ | ##   ##      |          foreground             | . . . . . .  |                      │
+│ +--------------+                                 +--------------+                      │
+│ Binary mask AND ROI: keep sky pixels; exclude foreground (schematic)                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ STAGE 5: Morphological opening (3 x 3 kernel)                                          │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Before            Kernel            After (schematic)                                  │
+│ . . . . . #       1 1 1             . . . . . .                                        │
+│ . # # # . .       1 1 1             . # # # . .                                        │
+│ . # # # . .       1 1 1             . # # # . .                                        │
+│ . # # # . .                         . # # # . .                                        │
+│ Isolated point removed; a sufficiently thick structure can remain                      │
+│ Long but narrow trails can also disappear                                              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ STAGE 6: Probabilistic Hough line detection                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Binary foreground       Vote space (concept)      Returned segments                    │
+│ . ### . . .             rho ^                    . / . . . .                           │
+│ . . ### . .                 | . . . . .          . . / . . .                           │
+│ . . . ### .                 | . . X . .          . . . / . .                           │
+│                             +----------> theta   (x1,y1,x2,y2)                         │
+│ X: a vote-space cell with line support; HoughLinesP returns segments                   │
+│ Whole-mask score S = sum of returned segment lengths                                   │
+│ Overlapping segments can contribute more than once                                     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ STAGE 7: Contour geometry                                                              │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Area A > min_area? -> rotated minimum-area rectangle                                   │
+│           /-----------------/    long side                                             │
+│          /-----------------/     short side                                            │
+│ R = long_side / max(short_side, 1); skip zero-sided rectangles                         │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ STAGE 8: Candidate decision                                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ S >= min_line_score  (score over the entire ROI mask)                                  │
+│ AND at least ONE contour has:                                                          │
+│     A > min_area AND R > min_aspect_ratio                                              │
+│ YES -> current RAW + candidate debug image for human review                            │
+│ NO  -> reject pair; line segments are not assigned to the contour                      │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 1**: Processing pipeline with eight stages. Each stage progressively refines candidate detection, from RAW loading through temporal differencing to geometric classification.
+**Figure 1. Eight stages of the default detector**
+
+**Diagram notes.** Default processing sequence. All spatial thresholds refer to the analysis image after binning, unless the parameter-estimation function explicitly uses metadata resolution.
 
 ### 2.2 Parameter Estimation Architecture
 
-The system supports both manual parameter specification and automatic estimation. A significant evolution occurred from v1.3 through v1.4:
-
-- **v1.3**: Introduced statistical auto-estimation for `diff_threshold`, `min_area`, and `min_line_score`
-- **v1.4**: Integrated physics-based NPF Rule optimization using EXIF metadata
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    PARAMETER ESTIMATION ARCHITECTURE                        │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-                     ┌────────────────────────────────────┐
-                     │         --auto-params Flag         │
-                     └────────────────┬───────────────────┘
-                                      │
-           ┌──────────────────────────┼──────────────────────────┐
-           │                          │                          │
-           ▼                          ▼                          ▼
- ┌─────────────────────┐   ┌─────────────────────┐   ┌─────────────────────┐
- │ diff_threshold      │   │ min_area            │   │ min_line_score      │
- │ (v1.3+)             │   │ (v1.3+)             │   │ (v1.3+)             │
- ├─────────────────────┤   ├─────────────────────┤   ├─────────────────────┤
- │ Source: Frame diffs │   │ Source: Star sizes  │   │ Source: Geometry    │
- │ Method: Percentile  │   │ Method: 75th %ile   │   │ Method: Diagonal    │
- │ Range: [3, 25]      │   │ Range: [3, 50]      │   │ Range: [30, 200]    │
- └─────────────────────┘   └─────────────────────┘   └─────────────────────┘
-           │                          │                          │
-           │                          │                          │
-           ▼                          ▼                          ▼
- ┌─────────────────────────────────────────────────────────────────────────┐
- │                    NPF Rule Optimization (v1.4+)                        │
- │  ┌─────────────────────────────────────────────────────────────────┐    │
- │  │  EXIF Metadata: focal_length, iso, exposure_time, aperture      │    │
- │  └──────────────────────────────┬──────────────────────────────────┘    │
- │                                 │                                       │
- │  ┌──────────────────────────────▼──────────────────────────────────┐    │
- │  │  NPF Rule: t = (35 × aperture + 30 × pixel_pitch) / focal_length│    │
- │  └──────────────────────────────┬──────────────────────────────────┘    │
- │                                 │                                       │
- │  ┌──────────────────────────────▼──────────────────────────────────┐    │
- │  │  Parameter Refinement based on star/meteor trail physics        │    │
- │  └─────────────────────────────────────────────────────────────────┘    │
- └─────────────────────────────────────────────────────────────────────────┘
-           │                          │                          │
-           ▼                          ▼                          ▼
- ┌─────────────────────────────────────────────────────────────────────────┐
- │                    Sensor Presets & Lens Correction (v1.5+)             │
- │                                                                         │
- │  --sensor-type MFT/APS-C/FF/MF44X33...  │  --fisheye (equisolid proj.)  │
- │                                                                         │
- └─────────────────────────────────────────────────────────────────────────┘
-                                      │
-                                      ▼
-                     ┌────────────────────────────────────┐
-                     │     Optimized Detection Params     │
-                     └────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ --auto-params at startup                                                               │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Extract initial metadata and calculate NPF metrics                                     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ BRANCH: npf_recommended_sec is nonzero?                                                │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ YES -> NPF / metadata heuristics                                                       │
+│ NO  -> sampled differences, bright contours, image diagonal                            │
+│ has_complete_data is a separate diagnostic indicator                                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ THREE PARAMETERS                                                                       │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ diff_threshold: empirical [3,18] | NPF [3,25]                                          │
+│ min_area: empirical floor 10, clip [8,50] | NPF [3,50]                                 │
+│ min_line_score: empirical [40,150] | NPF [30,200]                                      │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ RESOLVED STARTING SETTINGS                                                             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Preserve individually supplied CLI thresholds                                          │
+│ No automatic per-frame re-estimation                                                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 2**: Parameter estimation architecture. The system supports both v1.3 image-based statistical estimation and v1.4 physics-based NPF Rule optimization, with automatic fallback when EXIF metadata is unavailable.
+**Figure 2. Alternative parameter-estimation paths**
 
----
+**Diagram notes.** Alternative estimation paths. The CLI derives a parameter set at startup from the first file and/or initial samples. It does not combine every estimator or adapt to each frame automatically.
 
 ## 3. Core Algorithms
 
 ### 3.1 RAW Image Loading and Binning
 
-Digital camera sensors employ a Bayer color filter array (CFA), where each pixel captures only one color channel (red, green, or blue). For meteor detection, luminance information takes precedence over chrominance, enabling efficient 2×2 binning.
-
-**Mathematical Operation:**
-
-For a Bayer pattern at position (i, j):
+`load_and_bin_raw_fast()` reads `raw.raw_image` and computes
 
 $$
-P_{binned}(i/2, j/2) = \frac{1}{4} \sum_{k=0}^{1}\sum_{l=0}^{1} P_{raw}(2i+k, 2j+l)
+P_b(i,j)=\left\lfloor\frac{P(2 i,2 j)+P(2 i,2 j+1)+P(2 i+1,2 j)+P(2 i+1,2 j+1)}{4}\right\rfloor.
 $$
 
-This averaging operation produces three key benefits:
-
-1. **Spatial reduction**: (N×M) → (N/2 × M/2) pixels
-2. **SNR improvement**: Averaging reduces Gaussian noise by √4 = 2×
-3. **Memory efficiency**: 4× smaller arrays throughout the pipeline
-
-The implementation employs NumPy strided array views to avoid data copying, achieving O(N) time complexity with minimal memory allocation.
+Sliced views avoid copying the source quadrants, but a `uint32` accumulator and a `uint16` output are allocated. Binning yields one-quarter as many pixels as the full mosaic. The SNR factor of two is an ideal result for independent equal-variance noise and equal signal, not a general promise for CFA trails. No demosaicing, black-level subtraction, or color calibration occurs in this function. Odd mosaic dimensions are not explicitly cropped before the slices are added.
 
 ### 3.2 Temporal Differencing
 
-The fundamental insight enabling meteor detection is temporal isolation: meteors appear in exactly one frame while stars persist across frames. The absolute difference operation isolates transient signals:
+`cv2.absdiff()` computes
 
 $$
-D(x,y) = |I_t(x,y) - I_{t-1}(x,y)|
+D(x,y)=|I_t(x,y)-I_{t-1}(x,y)|
 $$
 
-OpenCV's `cv2.absdiff()` function provides SIMD-optimized per-pixel absolute differences, handling unsigned integer data without overflow.
-
-**Physical interpretation:**
-
-| Object Type | Behavior | Difference Value |
-|------------|----------|------------------|
-| Static stars | Same position in both frames | D(x,y) ≈ 0 |
-| Meteors | Present in one frame only | D(x,y) >> 0 |
-| Satellites | Different positions | Creates displacement trail |
+without unsigned-subtraction wraparound. A stationary star with unchanged intensity gives a small difference; moving stars and transient trails can give large differences. Satellites and aircraft can also create linear features. No sign or direction of motion is retained.
 
 ### 3.3 Binarization and Threshold Selection
 
-The grayscale difference image is converted to a binary mask using a global threshold:
-
 $$
-M(x,y) = \begin{cases} 255 & \text{if } D(x,y) > \tau \\ 0 & \text{otherwise} \end{cases}
+M(x,y)=\begin{cases}255&D(x,y)>\tau\\0&\text{otherwise.}\end{cases}
 $$
 
-**Threshold selection** critically affects detection sensitivity:
-
-- **Too low**: Excessive false positives from sensor noise
-- **Too high**: Missed detections of faint meteors
-
-The automatic estimation system (v1.3+) addresses this by analyzing actual image statistics rather than assuming fixed noise characteristics. The algorithm employs multiple estimation methods (98th percentile, mean + 1.5σ, median × 3) and selects the minimum value to prioritize sensitivity, relying on downstream geometric filters to reject false positives.
-
-See **Technical Processing Overview - v1.3 Additions** for detailed estimation algorithms.
+The mask is cast to `uint8`, then intersected with the ROI. A lower threshold retains faint changes and more noise; a higher threshold rejects more noise but can lose faint meteors. The image-based estimator takes the minimum of integer `P98`, `mean + 1.5σ`, and `3 × median`, then clamps to [3, 18]. The NPF path instead calculates a metadata-based threshold in [3, 25]. See [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]].
 
 ### 3.4 Morphological Noise Reduction
 
-Isolated noise pixels (hot pixels, cosmic ray hits) are removed through morphological opening, a composition of erosion followed by dilation:
-
 $$
-A \circ B = (A \ominus B) \oplus B
+A\circ B=(A\ominus B)\oplus B.
 $$
 
-A 3×3 structuring element provides optimal balance: removing single-pixel noise while preserving multi-pixel meteor trails. The operation eliminates structures smaller than the kernel while largely preserving larger connected components.
+The 3×3 square kernel removes isolated points and other structures unable to contain the kernel. It can also erase thin meteor trails or change larger contours. Its size is an implementation choice, not a demonstrated optimum.
 
 ### 3.5 Hough Line Transform
 
-Meteor trails exhibit characteristic linearity due to their ballistic trajectories. The Hough Transform maps edge points from image space to parameter space, where collinear points vote for the same (ρ, θ) cell:
+Lines can be represented as
 
 $$
-\rho = x \cos(\theta) + y \sin(\theta)
+\rho=x\cos\theta+y\sin\theta.
 $$
 
-The implementation uses the Probabilistic Hough Line Transform (`cv2.HoughLinesP`), which provides:
-
-- Direct line segment endpoints (rather than infinite lines)
-- Gap bridging for fragmented trails
-- Computational efficiency through random sampling
-
-**Line score** computation aggregates detected segment lengths:
+The detector applies `HoughLinesP` directly to the binary mask, without a separate Canny edge step. Parameters control vote threshold, minimum segment length, and maximum gap. If the foreground-pixel count is less than `min_line_length`, line detection returns early. The score is
 
 $$
-S = \sum_i \sqrt{(x_{2i} - x_{1i})^2 + (y_{2i} - y_{1i})^2}
+S=\sum_i\sqrt{(x_{2 i}-x_{1 i})^2+(y_{2 i}-y_{1 i})^2}.
 $$
 
-High scores indicate strong linear structure characteristic of meteor trails.
+This sum includes every returned segment in the ROI. It is not a unique trail length or a meteor probability.
 
 ### 3.6 Contour Analysis and Geometric Classification
 
-Connected components in the binary mask are extracted using Suzuki's border-following algorithm (`cv2.findContours`). For each contour, geometric properties determine classification:
-
-**Aspect Ratio Analysis:**
+`findContours(mask, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE)` extracts outer contours. `contourArea` measures polygon area, not the number of foreground pixels. For each contour with $A>A_{min}$, `minAreaRect` supplies rotated side lengths. Zero-sided rectangles are skipped; otherwise
 
 $$
-R = \frac{\max(\text{width}, \text{height})}{\min(\text{width}, \text{height})}
+R=\frac{\max(w,h)}{\max(\min(w,h),1)}.
 $$
 
-| Feature | Typical Ratio | Interpretation |
-|---------|--------------|----------------|
-| Stars | R ≈ 1.0-1.5 | Circular point sources |
-| Meteors | R > 3.0 | Elongated linear trails |
-| Noise | Variable | Irregular shapes |
-
-**Classification criterion:**
-
-A candidate is flagged as a meteor if:
+Candidate logic is
 
 $$
-(S > S_{min}) \land (R > R_{min}) \land (A > A_{min})
+S\ge S_{min}\land\exists c:(A_c>A_{min}\land R_c>R_{min}).
 $$
 
-where $S$ is line score, $R$ is aspect ratio, and $A$ is contour area.
-
----
+The line score is computed over the entire filtered ROI mask. A frame pair is a candidate when this score meets its threshold and at least one contour passes both area and aspect-ratio tests. The line segments need not belong to that contour. Equality is accepted for line score, but rejected for area and aspect ratio. The default $R_{min}=3.0$ is a filter setting, not a universal boundary between stars and meteors.
 
 ## 4. Scientific Optimization Framework (v1.4+)
 
 ### 4.1 NPF Rule Integration
 
-Version 1.4 introduced physics-based parameter optimization through the NPF Rule (Nightscape Photography Formula), which models star trailing due to Earth's rotation:
-
 $$
-t_{npf} = \frac{35N + 30p}{f}
+t_{\mathrm{npf}}=(35N+30 p)/f.
 $$
 
-Where:
-- $N$ = Aperture f-number (e.g., f/2.8 → 2.8)
-- $p$ = Pixel pitch in micrometers (μm)
-- $f$ = Focal length in millimeters
+The program passes 35 mm-equivalent focal length and physical pixel pitch to this formula. This is the implementation convention; the usual simplified NPF formula uses actual lens focal length with physical pixel pitch. The values can therefore differ for crop and medium format sensors. Treat the output as a heuristic recommendation, not a calibrated exposure limit.
 
-The coefficients 35 and 30 were empirically determined through extensive testing to account for diffraction limits, point spread function characteristics, and Nyquist sampling constraints.
-
-**Meteor Trail Physics:**
-
-Meteors traverse the sky approximately 3× faster than the sidereal rate (Earth's rotation), enabling meteor trail estimation from star trail calculations:
-
-$$
-L_{meteor} \approx L_{star} \times 3.0
-$$
-
-This relationship informs min_line_score optimization.
-
-See **Technical Processing Overview - v1.4 Additions** for complete NPF integration details.
+The line-score heuristic uses a 3× star-trail proxy followed by a 0.6 multiplier, focal/exposure adjustments, and limits. Meteor angular velocity depends on transverse velocity and range; luminous duration differs from exposure duration. The 3× factor is therefore not a physical velocity model. See [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]].
 
 ### 4.2 EXIF Metadata Extraction
 
-The system extracts shooting conditions directly from RAW file metadata:
-
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ START: missing fields are None                                                         │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Pillow unavailable? -> return missing fields                                           │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 1. Embedded JPEG thumbnail                                                             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ rawpy.extract_thumb -> Pillow -> EXIF                                                  │
+│ Retain values successfully extracted                                                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 2. Conditional direct read                                                             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Actual focal_length still missing?                                                     │
+│   YES -> Pillow opens RAW and reads EXIF                                               │
+│   NO  -> skip this strategy                                                            │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 3. Conditional dimension read                                                          │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ image_width or image_height still missing?                                             │
+│   YES -> rawpy raw_width / raw_height                                                  │
+│   NO  -> retain existing dimensions                                                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ PARTIAL METADATA                                                                       │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Missing ISO / aperture / exposure remain None                                          │
+│ No invented shooting defaults; dimensions may be thumbnail size                        │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌───────────────────────────────────────────────────────────────┐
-│                 EXIF EXTRACTION STRATEGIES                    │
-├───────────────────────────────────────────────────────────────┤
-│ Strategy 1: Embedded JPEG Thumbnail (fastest)                 │
-│ Strategy 2: Direct PIL/EXIF Read (fallback)                   │
-│ Strategy 3: rawpy Image Dimensions (last resort)              │
-└───────────────────────────────────────────────────────────────┘
-```
 
-Extracted metadata includes: focal_length, focal_length_35mm, iso, exposure_time, f_number, camera_make, camera_model, and image dimensions.
+**Figure 3. Conditional EXIF extraction**
 
----
+Extraction attempts embedded JPEG EXIF first. It tries direct PIL reading if actual focal length remains missing, then rawpy dimensions if dimensions remain missing. Missing fields stay `None`; the extractor does not invent aperture, ISO, or exposure values. Thumbnail dimensions may differ from the mosaic dimensions. See [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]].
 
 ## 5. Sensor Configuration System (v1.5+)
 
 ### 5.1 Sensor Type Presets
 
-Version 1.5 simplified camera configuration through unified sensor presets:
-
 ```bash
-# v1.4.x: Multiple parameters required
-python detect_meteors_cli.py --sensor-width 17.3 --focal-factor 2.0 --pixel-pitch 3.3
-
-# v1.5+: Single parameter
-python detect_meteors_cli.py --sensor-type MFT
+python detect_meteors_cli.py --auto-params --sensor-type MFT
 ```
 
-Available presets include:
+| Sensor type | Width (mm) | Crop factor | Pixel pitch (μm) |
+| --- | --- | --- | --- |
+| 1INCH | 13.2 | 2.7 | 2.4 |
+| MFT | 17.3 | 2.0 | 3.7 |
+| APS-C | 23.5 | 1.5 | 3.9 |
+| APS-C_CANON | 22.3 | 1.6 | 3.2 |
+| APS-H | 27.9 | 1.3 | 5.7 |
+| FF | 36.0 | 1.0 | 4.3 |
+| MF44X33 | 43.8 | 0.79 | 3.76 |
+| MF54X40 | 53.4 | 0.64 | 4.6 |
 
-| Sensor Type | Sensor Width | Crop Factor | Pixel Pitch |
-|-------------|--------------|-------------|-------------|
-| 1INCH       | 13.2 mm      | 2.7×        | 2.4 μm      |
-| MFT         | 17.3 mm      | 2.0×        | 3.3 μm      |
-| APS-C       | 23.5 mm      | 1.5×        | 3.9 μm      |
-| APS-C_CANON | 22.3 mm      | 1.6×        | 4.1 μm      |
-| APS-H       | 28.7 mm      | 1.3×        | 5.2 μm      |
-| FF          | 36.0 mm      | 1.0×        | 4.3 μm      |
-| MF44X33     | 43.8 mm      | 0.79×       | 3.76 μm     |
-| MF54X40     | 53.4 mm      | 0.64×       | 4.6 μm      |
+Individual sensor overrides take precedence. Pixel-pitch presets are representative and do not identify a camera model. A supplied preset pitch also takes precedence over pitch computed from width and resolution.
 
 ### 5.2 Medium Format Support
 
-Medium format sensors are larger than 35mm, resulting in crop factors less than 1.0:
-
-| Format | Dimensions | Crop Factor |
-|--------|-----------|-------------|
-| 35mm FF | 36×24mm | 1.00 |
-| MF44X33 | 43.8×32.9mm | 0.79 |
-| MF54X40 | 53.4×40mm | 0.64 |
+The diagonal crop factor is approximately $43.27/d_{\mathrm{sensor}}$. MF44X33 (43.8×32.9 mm) uses 0.79; MF54X40 (53.4×40 mm) uses the stored rounded value 0.64. Diagonal equivalence is only an approximation for horizontal FOV when aspect ratios differ. The NPF implementation uses equivalent focal length; see the convention above.
 
 ### 5.3 Fisheye Lens Correction
 
-Fisheye lenses employ non-rectilinear projection geometries causing position-dependent effective focal length. The equisolid angle projection (most common) follows:
+For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $r$ is a physical image radius and $\theta$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies an inverse-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
 
-$$
-r = 2f \cdot \sin\left(\frac{\theta}{2}\right)
-$$
-
-The effective focal length at any point is:
-
-$$
-f_{eff}(\theta) = f_{nominal} \times \cos\left(\frac{\theta}{2}\right)
-$$
-
-This results in:
-- **Image center**: Effective focal length = nominal
-- **Image edge** (θ = 90°): Effective focal length ≈ 0.707 × nominal
-
-The `--fisheye` flag enables appropriate NPF calculations using the worst-case (edge) focal length, ensuring accurate star trail estimation across the entire field of view.
-
-See **Technical Processing Overview - v1.5 Additions** for detailed fisheye mathematics and sensor validation algorithms.
-
----
+With `--fisheye`, the implemented edge focal factor is `cos(π/4) ≈ 0.707`, and the stored trail multiplier is its reciprocal, about 1.414. NPF recommended time increases by that reciprocal. Calling this a validated worst-case correction across the field would be misleading. See [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]].
 
 ## 6. Performance Optimization
 
 ### 6.1 Parallel Batch Processing
 
-The system employs Python's multiprocessing to distribute frame pairs across CPU cores:
-
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ MAIN: schedule batches                                                                 │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Adjacent pairs are grouped into submitted batches                                      │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+              ┌──────────────────────────────┴──────────────────────────────┐
+              ▼                              ▼                              ▼
+┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
+│ WORKER 1                 │   │ WORKER 2                 │   │ WORKER N                 │
+├──────────────────────────┤   ├──────────────────────────┤   ├──────────────────────────┤
+│ Batch A: pairs 1..k      │   │ Batch B: next pairs      │   │ Other batches            │
+│ Load both images         │   │ Load both images         │   │ Load both images         │
+│ Detect each pair         │   │ Detect each pair         │   │ Detect each pair         │
+└──────────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
+              │                              │                              │
+              └──────────────────────────────┬──────────────────────────────┘
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ MAIN: collect completed batches                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ B can arrive before A; completion order is not frame order                             │
+│ Output / progress -> sort WITHIN each batch -> batch hook                              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ MAIN: final ordered analysis                                                           │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Sort results from THIS invocation across all batches                                   │
+│ on_all_detections_sorted -> annotations after saving                                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    PARALLEL PROCESSING ARCHITECTURE                     │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                         │
-│    ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐                   │
-│    │ Worker 1│  │ Worker 2│  │ Worker 3│  │ Worker N│                   │
-│    │ Pair 1  │  │ Pair 2  │  │ Pair 3  │  │ Pair N  │                   │
-│    │ Pair 5  │  │ Pair 6  │  │ Pair 7  │  │ Pair N+4│                   │
-│    │   ...   │  │   ...   │  │   ...   │  │   ...   │                   │
-│    └────┬────┘  └────┬────┘  └────┬────┘  └────┬────┘                   │
-│         │            │            │            │                        │
-│         └────────────┴─────┬──────┴────────────┘                        │
-│                            │                                            │
-│                            ▼                                            │
-│                   ┌─────────────────┐                                   │
-│                   │ Result Collector│                                   │
-│                   └─────────────────┘                                   │
-│                                                                         │
-└─────────────────────────────────────────────────────────────────────────┘
-```
 
-**Figure 3**: Parallel processing architecture using ProcessPoolExecutor. Image pairs are distributed across worker processes, bypassing the GIL for true parallelism.
+**Figure 4. Parallel work and result ordering**
+
+`ProcessPoolExecutor` processes batches containing adjacent pairs. The current batch function loads both images for each pair. Multiple processes avoid a single Python interpreter’s GIL restriction, but I/O, decoding, transfer, and memory availability affect throughput. No fixed speedup is established.
 
 ### 6.2 Memory Optimization
 
-Several techniques minimize memory footprint:
-
-1. **2×2 binning**: 4× memory reduction from the outset
-2. **Preallocated buffers**: Avoids repeated allocation in hot loops
-3. **Strided array views**: NumPy views share memory with source arrays
-4. **Early termination**: Skip expensive computations when preliminary checks fail
+Binning reduces subsequent image sizes. Slices use views, the morphology kernel is reused, and the Hough stage can return early for sparse masks. These do not eliminate allocations: decoding retains a full RAW buffer, differencing and morphology create image-sized arrays, and estimation can aggregate many ROI pixels. Optional automatic batch sizing estimates a suitable batch from available memory.
 
 ### 6.3 Computational Complexity
 
-| Stage | Time Complexity | Space Complexity |
-|-------|----------------|------------------|
-| RAW Loading | O(N) | O(N/4) |
-| Temporal Differencing | O(N/4) | O(N/4) |
-| Binarization | O(N/4) | O(N/4) |
-| Morphological Opening | O(N×K) | O(1) |
-| Hough Transform | O(N×P) | O(P) |
-| Contour Analysis | O(N) | O(√N) |
-
-Where N = original pixel count, K = kernel size (9), P = parameter space resolution.
-
----
+Let N be the full RAW pixel count and n≈N/4 the binned count. Binning, differencing, thresholding, and a fixed-size morphology kernel require work proportional to their pixel counts. RAW decoding cost depends on format and codec. Hough work depends on foreground points, accumulator resolution, and segment tracing; contour storage depends on boundary complexity. The default path uses O(N) total image-buffer storage, with constants varying by stage. Claims of O(1) morphology space or O(√N) contour space are not supported by this implementation.
 
 ## 7. Limitations and Future Directions
 
 ### 7.1 Current Limitations
 
-| Limitation | Description | Potential Mitigation |
-|------------|-------------|---------------------|
-| Satellite confusion | Fast satellites produce similar signatures | Velocity-based discrimination with timing data |
-| Cloud interference | Moving clouds create false positives | Multi-frame temporal tracking |
-| Aircraft lights | Blinking patterns may trigger detection | Periodic pattern detection |
-| Very faint meteors | Below noise threshold | Machine learning classifiers |
+Satellites and aircraft can meet the same geometric tests. Clouds, star movement, changing exposure, and foreground motion can produce false candidates. Opening and thresholding can lose faint or narrow trails. Frame-wide line score is not associated with a specific contour. The optional `aircraft_trail` hook annotates geometric continuity in v1.6.10; it does not reject candidates and cannot safely exclude an entire mixed meteor/aircraft image.
 
 ### 7.2 Future Enhancements
 
-**Machine Learning Integration:**
-Training CNN classifiers on labeled meteor datasets could replace hand-crafted features with learned representations, potentially achieving 95%+ recall with 98%+ precision.
-
-**Adaptive Thresholding:**
-Per-image threshold adjustment based on local sky background would accommodate atmospheric variations across observing sessions.
-
-**GPU Acceleration:**
-Porting OpenCV operations to CUDA/OpenCL could provide 5-10× speedup for batch processing large datasets.
-
----
+Possible work includes labeled-data evaluation, learned classifiers, background-dependent thresholds, registration, and GPU implementations. Recall, precision, and speedup targets need measured datasets and hardware-specific benchmarks. No target accuracy or acceleration factor is established by this implementation.
 
 ## 8. Conclusion
 
-The Detect Meteors CLI represents a comprehensive application of computer vision techniques to astronomical image processing. The multi-stage pipeline—combining temporal differencing, morphological operations, Hough line detection, and geometric analysis—achieves robust meteor detection while maintaining manageable false positive rates.
-
-The evolution from v1.3 through v1.5 demonstrates progressive sophistication: from basic percentile-based thresholding to physics-informed NPF Rule optimization, and from manual sensor configuration to unified presets with fisheye correction. Each enhancement maintains backward compatibility while reducing user configuration burden.
-
-The modular architecture facilitates future extensions, including machine learning integration and advanced discrimination algorithms. The system provides a solid foundation for automated meteor detection in both amateur and research astronomical applications.
-
----
+The default algorithm shortlists transient, elongated structures using simple image operations. Automatic parameters reduce initial setup while retaining manual control. Understanding differencing, frame-level scoring, and metadata conventions is necessary to interpret results and extend the system.
 
 ## References
 
 ### Computer Vision
 
-1. Suzuki, S. & Abe, K. (1985). "Topological Structural Analysis of Digitized Binary Images by Border Following." *Computer Vision, Graphics, and Image Processing*, 30(1), 32-46. DOI: 10.1016/0734-189X(85)90016-7
-
-2. Duda, R. O. & Hart, P. E. (1972). "Use of the Hough Transformation to Detect Lines and Curves in Pictures." *Communications of the ACM*, 15(1), 11-15. DOI: 10.1145/361237.361242
-
-3. Haralick, R. M., Sternberg, S. R., & Zhuang, X. (1987). "Image Analysis Using Mathematical Morphology." *IEEE Transactions on Pattern Analysis and Machine Intelligence*, PAMI-9(4), 532-550. DOI: 10.1109/TPAMI.1987.4767941
+- [OpenCV Hough transform tutorial](https://docs.opencv.org/4.x/d9/db0/tutorial_hough_lines.html)
+- [OpenCV structural analysis and shape descriptors](https://docs.opencv.org/4.x/d3/dc0/group__imgproc__shape.html)
+- Suzuki & Abe (1985), “Topological Structural Analysis of Digitized Binary Images by Border Following,” DOI: [10.1016/0734-189X(85)90016-7](https://doi.org/10.1016/0734-189X(85)90016-7)
+- Duda & Hart (1972), “Use of the Hough Transformation to Detect Lines and Curves in Pictures,” DOI: [10.1145/361237.361242](https://doi.org/10.1145/361237.361242)
+- Haralick, Sternberg & Zhuang (1987), “Image Analysis Using Mathematical Morphology,” DOI: [10.1109/TPAMI.1987.4767941](https://doi.org/10.1109/TPAMI.1987.4767941)
 
 ### Astronomical Applications
 
-4. Molau, S., Rendtel, J., & Gural, P. (2002). "Automated Meteor Detection and Classification." *Proceedings of the International Meteor Conference*, ESA SP-495, European Space Agency.
-
-5. Gural, P. S. (2004). "Algorithms for Automated Detection and Tracking of Meteors." *Earth, Moon, and Planets*, 95(1), 541-558. DOI: 10.1007/s11038-005-1255-5
+For application-specific evidence, distinguish algorithm unit tests from labeled-image evaluation. [The aircraft sample validation report](https://github.com/shin3tky/detect_meteors/blob/7625b0a/docs/aircraft_sample_validation.md) describes a small repository sample; it is not a general accuracy benchmark.
 
 ### Astrophotography
 
-6. Michaud, F. (2016). "La Règle NPF / NPF Rule." Société Astronomique du Havre. https://sahavre.fr/wp/regle-npf-rule/
-
-7. Kannala, J. & Brandt, S. S. (2006). "A Generic Camera Model and Calibration Method for Conventional, Wide-Angle, and Fish-Eye Lenses." *IEEE Transactions on Pattern Analysis and Machine Intelligence*, 28(8), 1335-1340. DOI: 10.1109/TPAMI.2006.153
+- [NPF Rule — Société Astronomique du Havre](https://sahavre.fr/wp/regle-npf-rule/)
+- Kannala & Brandt (2006), “A Generic Camera Model and Calibration Method for Conventional, Wide-Angle, and Fish-Eye Lenses,” DOI: [10.1109/TPAMI.2006.153](https://doi.org/10.1109/TPAMI.2006.153)
 
 ### Related Documents
 
-**Image Processing**:
-- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]] — Auto-parameter estimation methodology
-- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] — NPF Rule and EXIF metadata integration
-- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]] — Sensor presets and fisheye correction
+- [[System Architecture & Philosophy|System Architecture & Philosophy]]
+- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
+- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
+- [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
+- [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
 
-**Software Architecture**:
-- [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]] — Plugin architecture and internationalization
-- [[Hook System Architecture|Technical Processing Overview Hook System Architecture]] — Detector contract evolution
-
----
+- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/detectors/hough_default.py)
+- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/image_io.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/pipeline.py)
 
 ## Version History
 
-| Version | Key Features |
-|---------|--------------|
-| 1.2.x | Basic temporal differencing, diff_threshold auto-estimation |
-| 1.3.x | Auto-parameter estimation (min_area, min_line_score) |
-| 1.4.x | NPF Rule integration, EXIF metadata extraction |
-| 1.5.0–1.5.2 | Sensor type presets, medium format support |
-| 1.5.3 | Fisheye lens correction (equisolid angle projection) |
-| 1.5.6–1.5.13 | Plugin architecture, ABC migration, i18n support |
-| 1.6.0 | Development toolchain modernization (uv/ruff) |
-| 1.6.1 | Schema versioning, ImageLike type, DetectionResult metrics |
-| 1.6.5 | Pipeline configuration files, CLI plugin selection |
-| 1.6.6 | Pipeline hook system, HookRegistry |
+| Version | Features |
+| --- | --- |
+| 1.2.x | Temporal differencing and difference-threshold estimation |
+| 1.3.x | Area and line-score estimation |
+| 1.4.x | EXIF and NPF-based heuristics |
+| 1.5.0–1.5.3 | Sensor presets, medium format, fisheye estimates |
+| 1.5.6–1.5.13 | Plugins, ABCs, registries, diagnostics, i18 n |
+| 1.6.0–1.6.1 | uv/Ruff, versioned dataclass contracts |
+| 1.6.4–1.6.6 | Output lifecycle methods, pipeline configuration and hooks |
+| 1.6.7–1.6.8 | Roadmap and supported Python clarification; ty and type fixes |
+| 1.6.10 | Sorted hooks and aircraft annotations (1.6.9 skipped) |
 
 ---
 
-*Document Version: 3.0*  
-*Last Updated: 2025-12-29*  
-*Software Version: 1.6.6*
+Last reviewed: 2026-10-06 · Software version: 1.6.10

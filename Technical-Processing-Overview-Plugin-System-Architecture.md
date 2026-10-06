@@ -1,1022 +1,515 @@
 # Technical Processing Overview: Plugin System Architecture
 
+[[日本語|Technical Processing Overview Plugin System Architecture (日本語)]]
+
+Reviewed against v1.6.10 (source: `7625b0a`). Version numbers attached to features describe their introduction, not the current API contract.
+
 ## Plugin Architecture and Internationalization
 
 ### Abstract
 
-Version 1.5.6 through 1.5.13 introduced significant architectural enhancements focused on extensibility and accessibility. This document describes the modular plugin architecture (v1.5.6), enhanced type safety with TypedDict (v1.5.7), code quality improvements (v1.5.8-1.5.9), Abstract Base Class migration (v1.5.10), unified registry system with case-insensitive lookup (v1.5.11-1.5.12), comprehensive error handling with diagnostic reporting, and internationalization (i18n) support (v1.5.13). These enhancements enable third-party extensions, improve developer experience, and expand global accessibility.
-
-For the complete system architecture, see [[Technical Processing Overview|Technical Processing Overview]].
-
----
+Versions 1.5.6–1.5.13 introduced modular plugins, typing improvements, ABC-based interfaces, registries, diagnostics, and localization. The historical milestones are retained here, while code examples use the current 1.6.10 contract. Old tuple or array-returning examples should not be copied as new plugin APIs. See [[Technical Processing Overview|Technical Processing Overview]].
 
 ## 1. Introduction
 
 ### 1.1 Evolution from v1.5.3
 
-Version 1.5.3 completed the sensor configuration and fisheye correction features. Subsequent versions (1.5.6+) focused on architectural improvements that enable extensibility and maintainability:
-
-| Version | Focus Area | Key Contribution |
-|---------|-----------|------------------|
-| v1.5.6 | Plugin Architecture | Modular design for inputs, detectors, outputs |
-| v1.5.7 | Type Safety | TypedDict for structured data validation |
-| v1.5.8-1.5.9 | Code Quality | flake8, Black, PEP 621 configuration |
-| v1.5.10 | ABC Migration | Protocol → Abstract Base Class transition |
-| v1.5.11-1.5.12 | Registry System | Case-insensitive lookup, unified pattern |
-| v1.5.12 | Error Handling | Exception hierarchy, diagnostic reporting |
-| v1.5.13 | Internationalization | Multilingual UI with locale system |
+| Version | Addition |
+| --- | --- |
+| 1.5.6 | Input/detector/output plugins |
+| 1.5.7 | TypedDict-based static descriptions |
+| 1.5.8–1.5.9 | flake 8/Black and project configuration |
+| 1.5.10 | ABC interfaces |
+| 1.5.11–1.5.12 | Case-insensitive registries and diagnostics |
+| 1.5.13 | Localized UI |
+| 1.6.0–1.6.1 | Ruff/uv and dataclass contracts |
+| 1.6.8 | ty type checking |
 
 ### 1.2 Document Scope
 
-This document covers:
-- Plugin architecture design and implementation
-- Abstract Base Classes for each plugin category
-- Registry system for plugin discovery and management
-- Error handling and diagnostic reporting
-- Internationalization (i18n) system
+This page covers plugin categories, configuration, discovery, registries, error reporting, and localization. The detector context/result contract and pipeline hooks are explained in [[Hook System Architecture|Technical Processing Overview Hook System Architecture]].
 
 ### 1.3 System Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                     PLUGIN ARCHITECTURE OVERVIEW (v1.5.6+)                  │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-                    ┌─────────────────────────────────────┐
-                    │         MeteorDetectionPipeline     │
-                    └───────────────┬─────────────────────┘
-                                    │
-         ┌──────────────────────────┼──────────────────────────┐
-         │                          │                          │
-         ▼                          ▼                          ▼
-┌─────────────────┐      ┌─────────────────┐      ┌─────────────────┐
-│  INPUT LOADERS  │      │    DETECTORS    │      │ OUTPUT HANDLERS │
-├─────────────────┤      ├─────────────────┤      ├─────────────────┤
-│ BaseInputLoader │      │  BaseDetector   │      │BaseOutputHandler│
-│    (ABC)        │      │     (ABC)       │      │     (ABC)       │
-├─────────────────┤      ├─────────────────┤      ├─────────────────┤
-│ • load()        │      │ • detect()      │      │ • save_candidate│
-│ • get_info()    │      │ • compute_score │      │ • save_debug    │
-│                 │      │ • validate_params│     │ • on_* hooks    │
-└────────┬────────┘      └────────┬────────┘      └────────┬────────┘
-         │                        │                        │
-         ▼                        ▼                        ▼
-┌─────────────────┐      ┌─────────────────┐      ┌─────────────────┐
-│ InputRegistry   │      │ DetectorRegistry│      │ OutputRegistry  │
-│ (PluginRegistry │      │ (PluginRegistry │      │ (PluginRegistry │
-│      Base)      │      │      Base)      │      │      Base)      │
-└────────┬────────┘      └────────┬────────┘      └────────┬────────┘
-         │                        │                        │
-         └────────────────────────┼────────────────────────┘
-                                  │
-                                  ▼
-                    ┌─────────────────────────────┐
-                    │     Discovery Mechanisms    │
-                    ├─────────────────────────────┤
-                    │ 1. Built-in Plugins         │
-                    │ 2. Entry Points             │
-                    │ 3. Plugin Directory         │
-                    │ 4. Runtime Registration     │
-                    └─────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ MeteorDetectionPipeline                                                                │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Named plugin selection + versioned contracts                                           │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+              ┌──────────────────────────────┴──────────────────────────────┐
+              ▼                              ▼                              ▼
+┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
+│ INPUT                    │   │ DETECTOR                 │   │ OUTPUT                   │
+├──────────────────────────┤   ├──────────────────────────┤   ├──────────────────────────┤
+│ BaseInputLoader          │   │ BaseDetector             │   │ BaseOutputHandler        │
+│ load(filepath)           │   │ detect(context)          │   │ save_candidate(...)      │
+│ -> InputContext          │   │ -> DetectionResult       │   │ -> OutputResult          │
+│ LoaderRegistry           │   │ DetectorRegistry         │   │ OutputHandlerRegistry    │
+│ default: raw             │   │ default: hough           │   │ default: file            │
+└──────────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
+              │                              │                              │
+              └──────────────────────────────┬──────────────────────────────┘
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Discovery + lookup                                                                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Built-ins -> sorted entry points -> sorted local files                                 │
+│ Runtime registrations override lookup, in their own process                            │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 1**: Plugin architecture overview. The MeteorDetectionPipeline orchestrates three plugin categories (inputs, detectors, outputs), each with an Abstract Base Class, Registry, and shared discovery mechanisms.
+**Figure 1. Plugin classes, registries, and contracts**
 
----
+**Diagram notes.** Registry-mediated plugin selection. Hooks are a separate extension category using `HookRegistry`.
 
 ## 2. Plugin Architecture Design (v1.5.6)
 
 ### 2.1 Design Goals
 
-The plugin architecture addresses several key requirements:
-
-| Goal | Description | Implementation |
-|------|-------------|----------------|
-| **Extensibility** | Support third-party plugins | Abstract Base Classes + Registry |
-| **Modularity** | Separate concerns cleanly | `inputs/`, `detectors/`, `outputs/` packages |
-| **Discoverability** | Automatic plugin loading | Entry points + directory scanning |
-| **Type Safety** | Compile-time type checking | Generic types + TypedDict |
-| **Backward Compatibility** | Preserve existing behavior | Default implementations |
+Separate loading, detection, and persistence; discover third-party implementations by name; share interface defaults; and check configurations at creation. Type hints assist static analysis and IDEs. They do not compile Python code or validate every field at runtime. Dataclass and optional Pydantic helper bases provide different configuration checks.
 
 ### 2.2 Plugin Categories
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          PLUGIN CATEGORY OVERVIEW                           │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │                           INPUT LOADERS                                 │
-  │  Purpose: Load and preprocess image files                               │
-  │  ┌─────────────────────────────────────────────────────────────────┐    │
-  │  │ Built-in:                                                       │    │
-  │  │   • RawImageLoader (RAW files via rawpy, 2×2 binning)           │    │
-  │  │                                                                 │    │
-  │  │ Extension Points:                                               │    │
-  │  │   • Video frame extractors                                      │    │
-  │  │   • FITS file loaders (astronomy)                               │    │
-  │  │   • Pre-processed image loaders                                 │    │
-  │  └─────────────────────────────────────────────────────────────────┘    │
-  └─────────────────────────────────────────────────────────────────────────┘
-
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │                             DETECTORS                                   │
-  │  Purpose: Implement meteor detection algorithms                         │
-  │  ┌─────────────────────────────────────────────────────────────────┐    │
-  │  │ Built-in:                                                       │    │
-  │  │   • HoughDetector (Probabilistic Hough Transform)               │    │
-  │  │   • SimpleThresholdDetector (basic threshold detection)         │    │
-  │  │                                                                 │    │
-  │  │ Extension Points:                                               │    │
-  │  │   • Machine learning-based detectors (CNN, YOLO)                │    │
-  │  │   • Template matching detectors                                 │    │
-  │  │   • Multi-frame tracking detectors                              │    │
-  │  └─────────────────────────────────────────────────────────────────┘    │
-  └─────────────────────────────────────────────────────────────────────────┘
-
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │                          OUTPUT HANDLERS                                │
-  │  Purpose: Manage result persistence and notifications                   │
-  │  ┌─────────────────────────────────────────────────────────────────┐    │
-  │  │ Built-in:                                                       │    │
-  │  │   • FileOutputHandler (file system output)                      │    │
-  │  │                                                                 │    │
-  │  │ Extension Points:                                               │    │
-  │  │   • Database storage handlers                                   │    │
-  │  │   • Cloud upload handlers (S3, GCS)                             │    │
-  │  │   • Notification handlers (Slack, webhook)                      │    │
-  │  │   • Real-time streaming handlers                                │    │
-  │  └─────────────────────────────────────────────────────────────────┘    │
-  └─────────────────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ INPUT LOADERS                                                                          │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Built-in: RawImageLoader (raw)                                                         │
+│ Possible extension: FITS / processed images / video-derived files                      │
+│ Each loader supplies image format, metadata, and configuration semantics               │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ DETECTORS                                                                              │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Built-in: HoughDetector (hough), SimpleThresholdDetector                               │
+│ Possible extension: learned model / templates / temporal analysis                      │
+│ Score meanings and required image layout belong to each detector                       │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ OUTPUT HANDLERS                                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Built-in: FileOutputHandler (file)                                                     │
+│ Possible extension: database / cloud persistence / notifications                       │
+│ Return OutputResult; progress management stays with the pipeline                       │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ EXTENSION BOUNDARY                                                                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ These examples are not automatically installed capabilities                            │
+│ Streams and new extensions can also require file-collection changes                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 2**: Plugin category overview. Each category (inputs, detectors, outputs) has built-in implementations and well-defined extension points for third-party plugins.
+**Figure 2. Built-ins and possible extensions**
+
+Built-in input is `RawImageLoader` (`raw`), built-in detectors are `HoughDetector` (`hough`) and `SimpleThresholdDetector` (`simple_threshold`), and built-in output is `FileOutputHandler` (`file`). FITS/video loading, learned detectors, databases, cloud storage, and notifications are possible extensions, not automatically available services. The file-oriented pipeline may need more changes for continuous streams.
 
 ### 2.3 Discovery Mechanisms
 
-Plugins are loaded through a two-phase system: **discovery** (populating the registry) and **resolution** (looking up plugins by name). Understanding this distinction is important for predictable plugin loading.
+Discovery populates a cache of classes. Resolution chooses a class by name; construction supplies its configuration. These are separate operations.
 
 #### Discovery Order
 
-During the discovery phase (`Registry.discover()`), plugins are loaded in this order. Duplicates warn but don't overwrite:
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          PLUGIN DISCOVERY ORDER                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-  PHASE 1: Built-in Plugins
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  • RawImageLoader (input)                                               │
-  │  • HoughDetector, SimpleThresholdDetector (detector)                    │
-  │  • FileOutputHandler (output)                                           │
-  └─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-  PHASE 2: Entry Points (sorted alphabetically by entry-point name)
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  # pyproject.toml                                                       │
-  │  [project.entry-points."detect_meteors.input"]                          │
-  │  my_loader = "my_package.loaders:MyLoader"                              │
-  │                                                                         │
-  │  [project.entry-points."detect_meteors.detector"]                       │
-  │  my_detector = "my_package.detectors:MyDetector"                        │
-  │                                                                         │
-  │  [project.entry-points."detect_meteors.output"]                         │
-  │  my_handler = "my_package.handlers:MyHandler"                           │
-  │                                                                         │
-  │  • Standard Python package discovery                                    │
-  │  • Works with pip-installed packages                                    │
-  └─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-  PHASE 3: Plugin Directories (sorted alphabetically by filename)
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  ~/.detect_meteors/                                                     │
-  │    input_plugins/                                                       │
-  │      my_loader.py  ← Auto-discovered                                    │
-  │    detector_plugins/                                                    │
-  │      my_detector.py                                                     │
-  │    output_plugins/                                                      │
-  │      my_handler.py                                                      │
-  │                                                                         │
-  │  • For local/user plugins                                               │
-  │  • No package installation required                                     │
-  │  • Classes with `plugin_name` auto-registered (no manual register())    │
-  └─────────────────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 1. BUILT-IN CLASSES                                                                    │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ raw input / hough and simple_threshold detectors / file output                         │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 2. INSTALLED ENTRY POINTS (sorted by name)                                             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ detect_meteors.input       -> package.module:LoaderClass                               │
+│ detect_meteors.detector    -> package.module:DetectorClass                             │
+│ detect_meteors.output      -> package.module:HandlerClass                              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 3. LOCAL FILES (sorted by filename)                                                    │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ ~/.detect_meteors/                                                                     │
+│   input_plugins/*.py                                                                   │
+│   detector_plugins/*.py                                                                │
+│   output_plugins/*.py                                                                  │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ DISCOVERY CACHE                                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Category subclass + nonempty plugin_name required                                      │
+│ Later duplicate names -> warning, do not overwrite                                     │
+│ Runtime registrations are a separate lookup override                                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 3**: Plugin discovery order. Built-in plugins are loaded first, followed by entry points, then plugin directory contents. Duplicates generate warnings but don't overwrite.
+**Figure 3. Deterministic discovery: the first valid name wins**
+
+Built-ins → entry points sorted by name → local `.py` files sorted by filename. Later duplicate plugin names are warned about and ignored. Entry-point groups are `detect_meteors.input`, `detect_meteors.detector`, and `detect_meteors.output`; local directories are `~/.detect_meteors/input_plugins`, `detector_plugins`, and `output_plugins`. Classes must meet the category’s subclass/name contract, not merely have an arbitrary `plugin_name` attribute.
 
 #### Resolution Priority
 
-When looking up a plugin via `Registry.get(name)`, the resolution order differs from discovery:
-
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Registry.get(name)                                                                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Normalize plugin name to lowercase                                                     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 1. RUNTIME REGISTRATION MAP                                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Name present? YES -> return runtime class                                              │
+│               NO  -> continue to discovered classes                                    │
+│ Runtime map belongs to the current process                                             │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ 2. DISCOVERED CLASSES                                                                  │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Name present? YES -> return discovered class                                           │
+│               NO  -> KeyError with available names                                     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Registry.create(name, config)                                                          │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Resolve class -> coerce config -> construct instance                                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                        PLUGIN RESOLUTION PRIORITY                           │
-└─────────────────────────────────────────────────────────────────────────────┘
 
-  PRIORITY 1: Runtime Registration (Highest)
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  LoaderRegistry.register(MyCustomLoader)                                │
-  │  DetectorRegistry.register(MyMLDetector)                                │
-  │                                                                         │
-  │  • For testing and dynamic plugin loading                               │
-  │  • Takes precedence over discovered plugins with same name              │
-  └─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-  PRIORITY 2: Discovered Plugins
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  • Built-in plugins                                                     │
-  │  • Entry point plugins                                                  │
-  │  • Plugin directory plugins                                             │
-  └─────────────────────────────────────────────────────────────────────────┘
-```
+**Figure 4. Name resolution uses a separate runtime override**
 
-**Figure 4**: Plugin resolution priority. Runtime-registered plugins take highest priority, allowing tests and specialized runs to override discovered plugins.
-
----
+`Registry.get()` checks runtime registrations first, then discovered plugins. Runtime registrations can override a discovered name and are process-local. Entry points or local plugin files are the reliable discovery path for spawned workers.
 
 ## 3. Input Loader Plugins
 
 ### 3.1 Interface Definition
 
-```python
-class BaseInputLoader(ABC, Generic[ConfigType]):
-    """Abstract base class for input loader plugins."""
-    
-    # Plugin identification
-    plugin_name: str = ""           # Unique identifier (required)
-    name: str = "BaseInputLoader"   # Human-readable name
-    version: str = "1.0.0"          # Plugin version
-    
-    # Configuration
-    config: ConfigType              # Plugin configuration instance
-    
-    @abstractmethod
-    def load(self, filepath: str) -> Any:
-        """Load an image from the given filepath.
-        
-        Args:
-            filepath: Path to the image file to load.
-            
-        Returns:
-            Loaded image data (typically a numpy array).
-        """
-        pass
-    
-    def get_info(self) -> Dict[str, str]:
-        """Get information about the loader."""
-        return {
-            "plugin_name": self.plugin_name,
-            "name": self.name,
-            "version": self.version,
-            "class": self.__class__.__name__,
-        }
-```
+`BaseInputLoader[ConfigType]` requires `load(filepath: str) -> InputContext`. `get_info()` returns descriptive plugin information. `DataclassInputLoader` and `PydanticInputLoader` validate the declared configuration type. Metadata-only extraction is an optional separate `BaseMetadataExtractor` capability.
 
 ### 3.2 RawImageLoader (Default)
 
-The built-in `RawImageLoader` processes RAW files from various camera manufacturers:
-
-```python
-class RawImageLoader(BaseInputLoader[RawLoaderConfig]):
-    """RAW image loader using rawpy with 2×2 binning."""
-    
-    plugin_name = "raw"
-    name = "RAW Image Loader"
-    version = "1.0.0"
-    
-    # Supported formats: ORF, CR2, CR3, ARW, NEF, RAF, DNG, RW2, ...
-```
+The default loader averages the RAW mosaic into a2×2-binned `uint16` image and returns it with path, metadata, and loader information. Optional normalization returns `float32` in [0,1]. RAW support depends on LibRaw and the file contents; a listed extension does not guarantee every camera/CFA layout is supported.
 
 ### 3.3 Custom Loader Development
 
+This example requires Astropy as an extra dependency and returns the current contract. It copies data before the FITS file closes. Pixel range, ROI geometry, file collection, and detector thresholds must be configured for the new format; adding the loader alone does not make the CLI collect arbitrary file extensions.
+
 ```python
-from meteor_core.inputs.base import BaseInputLoader
 from dataclasses import dataclass
+import numpy as np
+from meteor_core.inputs.base import DataclassInputLoader
+from meteor_core.schema import InputContext
 
 @dataclass
 class FITSLoaderConfig:
-    """Configuration for FITS file loader."""
     hdu_index: int = 0
-    apply_wcs: bool = False
 
-class FITSLoader(BaseInputLoader[FITSLoaderConfig]):
-    """FITS file loader for astronomical data."""
-    
+class FITSLoader(DataclassInputLoader[FITSLoaderConfig]):
     plugin_name = "fits"
-    name = "FITS Image Loader"
-    version = "1.0.0"
-    
     ConfigType = FITSLoaderConfig
-    
-    def __init__(self, config: FITSLoaderConfig = None):
-        self.config = config or FITSLoaderConfig()
-    
-    def load(self, filepath: str) -> np.ndarray:
+
+    def load(self, filepath: str) -> InputContext:
         from astropy.io import fits
         with fits.open(filepath) as hdul:
-            data = hdul[self.config.hdu_index].data
-        return data.astype(np.uint16)
+            data = np.array(hdul[self.config.hdu_index].data, dtype=np.float32)
+        if data.ndim != 2:
+            raise ValueError("Expected a two-dimensional FITS image")
+        return InputContext(
+            image_data=data, filepath=filepath,
+            metadata={"format": "FITS"}, loader_info=self.get_info(),
+        )
 ```
-
----
 
 ## 4. Detector Plugins
 
 ### 4.1 Interface Definition
 
-```python
-class BaseDetector(ABC, Generic[ConfigType]):
-    """Abstract base class for meteor detection algorithms."""
-    
-    plugin_name: str = ""
-    name: str = "BaseDetector"
-    version: str = "1.0.0"
-    
-    @abstractmethod
-    def detect(
-        self,
-        current_image: np.ndarray,
-        previous_image: np.ndarray,
-        roi_mask: np.ndarray,
-        params: Dict[str, Any],
-    ) -> Tuple[bool, float, List[Tuple[int, int, int, int]], float, Optional[np.ndarray]]:
-        """Detect meteor candidates by comparing two consecutive frames.
-        
-        Returns:
-            Tuple of:
-                - is_candidate: Whether a meteor candidate was detected
-                - line_score: Hough line detection score
-                - line_segments: List of (x1, y1, x2, y2) tuples
-                - max_aspect_ratio: Maximum aspect ratio of detected contours
-                - debug_image: Optional visualization (BGR)
-        """
-        pass
-    
-    @abstractmethod
-    def compute_line_score(
-        self, 
-        mask: np.ndarray, 
-        hough_params: Dict[str, int]
-    ) -> Tuple[float, List[Tuple[int, int, int, int]]]:
-        """Compute line detection score using Hough transform."""
-        pass
-    
-    def validate_params(self, params: Dict[str, Any]) -> bool:
-        """Validate detection parameters."""
-        required_keys = [
-            "diff_threshold", "min_area", "min_aspect_ratio",
-            "hough_threshold", "hough_min_line_length", 
-            "hough_max_line_gap", "min_line_score",
-        ]
-        return all(key in params for key in required_keys)
-```
+`BaseDetector.detect(context: DetectionContext) -> DetectionResult` is the current contract. The ABC also requires `compute_line_score(mask, hough_params)`. `build_runtime_params()` wraps flat parameters; `split_runtime_params()` obtains global and plugin-specific settings. Base `validate_params()` checks that parameters are a dictionary; detector-specific validation belongs to the implementation.
 
 ### 4.2 HoughDetector (Default)
 
-The built-in `HoughDetector` implements the Probabilistic Hough Transform:
-
-```python
-class HoughDetector(BaseDetector[HoughDetectorConfig]):
-    """Meteor detector using Probabilistic Hough Transform."""
-    
-    plugin_name = "hough"
-    name = "Probabilistic Hough Transform Detector"
-    version = "1.0.0"
-    
-    # Processing stages:
-    # 1. Frame differencing
-    # 2. Thresholding
-    # 3. Morphological opening
-    # 4. Contour analysis
-    # 5. Hough line detection
-```
+The default detector uses differencing, binary thresholding, ROI masking, opening, whole-mask Hough scoring, and contour filtering in that order. It returns diagnostics and an optional candidate debug image. See [[Technical Processing Overview|Technical Processing Overview]] for the exact acceptance test.
 
 ### 4.3 Custom Detector Development
 
-```python
-from meteor_core.detectors.base import BaseDetector
-import torch
-
-class YOLODetector(BaseDetector):
-    """Machine learning-based detector using YOLO."""
-    
-    plugin_name = "yolo"
-    name = "YOLO Meteor Detector"
-    version = "1.0.0"
-    
-    def __init__(self, config=None):
-        self.model = torch.hub.load('ultralytics/yolov5', 'custom', 
-                                     path='meteor_model.pt')
-    
-    def detect(self, current_image, previous_image, roi_mask, params):
-        # Difference image for context
-        diff = cv2.absdiff(current_image, previous_image)
-        
-        # Run YOLO inference
-        results = self.model(diff)
-        
-        # Process detections...
-        is_candidate = len(results.xyxy[0]) > 0
-        return is_candidate, score, segments, aspect_ratio, debug_image
-```
-
----
+A custom detector must declare a nonempty `plugin_name`, a supported `ConfigType`, and both abstract methods. A learned detector can return confidence as its own score, but consumers must not assume scores are comparable with Hough lengths. Model loading, tensor layout, normalization, weights, and inference dependencies are plugin responsibilities. The runnable current-contract example is in [[Hook System Architecture|Technical Processing Overview Hook System Architecture]], section 7.
 
 ## 5. Output Handler Plugins
 
 ### 5.1 Interface Definition
 
-```python
-class BaseOutputHandler(ABC):
-    """Abstract base class for output handling plugins."""
-    
-    plugin_name: str = ""
-    name: str = "BaseOutputHandler"
-    version: str = "1.0.0"
-    
-    @abstractmethod
-    def save_candidate(
-        self,
-        source_path: str,
-        filename: str,
-        debug_image: Optional[np.ndarray] = None,
-        roi_polygon: Optional[List[List[int]]] = None,
-    ) -> bool:
-        """Save a meteor candidate and optional debug visualization.
-        
-        Returns:
-            True when the candidate was persisted, False when skipped.
-        """
-        pass
-    
-    @abstractmethod
-    def save_debug_image(
-        self,
-        debug_image: np.ndarray,
-        filename: str,
-        roi_polygon: Optional[List[List[int]]] = None,
-    ) -> str:
-        """Persist a debug visualization and return its path."""
-        pass
-    
-    # === Progress notification hooks (optional overrides) ===
-    
-    def on_candidate_detected(
-        self, filename: str, saved: bool, 
-        score: float = 0.0, aspect_ratio: float = 0.0
-    ) -> None:
-        """Hook called when a candidate is detected."""
-        pass
-    
-    def on_batch_complete(
-        self, processed_count: int, detected_count: int, batch_size: int
-    ) -> None:
-        """Hook called when a batch of images is processed."""
-        pass
-    
-    def on_pipeline_complete(
-        self, total_processed: int, total_detected: int, elapsed_seconds: float
-    ) -> None:
-        """Hook called when the pipeline completes."""
-        pass
-```
+`save_candidate(source_path, filename, debug_image=None, roi_polygon=None) -> OutputResult` reports whether and where output was saved. `save_debug_image(debug_image, filename, roi_polygon=None) -> str` returns the debug path. The ABC requires both. Optional lifecycle methods observe detection results, candidates, batches, and pipeline completion.
 
 ### 5.2 FileOutputHandler (Default)
 
-The built-in `FileOutputHandler` writes candidates to the file system:
-
-```python
-class FileOutputHandler(BaseOutputHandler):
-    """File system-based output handler."""
-    
-    plugin_name = "file"
-    name = "File Output Handler"
-    version = "1.0.0"
-    
-    # Features:
-    # - Copy source files to output directory
-    # - Save debug visualizations with ROI overlay
-    # - Maintain progress file for resume capability
-```
+The file handler copies the source candidate and saves debug images with optional ROI overlays. It can skip existing files unless overwrite is enabled. Its result separates `saved`, `output_path`, and `debug_path`; do not test the dataclass’s truthiness as a save flag. Progress JSON is managed separately by `ProgressManager`.
 
 ### 5.3 Custom Handler Development
 
+Subclassing the file handler preserves both save methods and `FileOutputConfig`. This example adds logging without changing persistence. A network notifier could use the same lifecycle method, handling its own transport errors; no notification service is enabled by this example.
+
 ```python
-from meteor_core.outputs.base import BaseOutputHandler
-import requests
+import logging
+from meteor_core.outputs.file_handler import FileOutputHandler
 
-class SlackNotificationHandler(BaseOutputHandler):
-    """Output handler with Slack notifications."""
-    
-    plugin_name = "slack"
-    name = "Slack Notification Handler"
-    version = "1.0.0"
-    
-    def __init__(self, config):
-        self.webhook_url = config.webhook_url
-        self.base_handler = FileOutputHandler(config.file_config)
-    
-    def save_candidate(self, source_path, filename, debug_image=None, roi_polygon=None):
-        # Delegate to file handler
-        saved = self.base_handler.save_candidate(
-            source_path, filename, debug_image, roi_polygon
+logger = logging.getLogger(__name__)
+
+class LoggingFileHandler(FileOutputHandler):
+    plugin_name = "logging_file"
+
+    def on_candidate_detected(
+        self, filename, saved, score=0.0, aspect_ratio=0.0
+    ):
+        logger.info(
+            "Candidate %s: saved=%s score=%.2f aspect=%.2f",
+            filename, saved, score, aspect_ratio,
         )
-        
-        # Send Slack notification
-        if saved:
-            requests.post(self.webhook_url, json={
-                "text": f"🌠 Meteor candidate detected: {filename}"
-            })
-        
-        return saved
-    
-    def on_pipeline_complete(self, total_processed, total_detected, elapsed_seconds):
-        requests.post(self.webhook_url, json={
-            "text": f"✅ Processing complete: {total_detected}/{total_processed} "
-                    f"candidates in {elapsed_seconds:.1f}s"
-        })
 ```
-
----
 
 ## 6. Type Safety and ABC Migration (v1.5.7, v1.5.10)
 
 ### 6.1 TypedDict Implementation (v1.5.7)
 
-TypedDict classes provide compile-time type checking for structured data:
-
-```python
-from typing import TypedDict, Optional, List
-
-class DetectionResult(TypedDict):
-    """Type-safe detection result structure."""
-    is_candidate: bool
-    line_score: float
-    line_segments: List[Tuple[int, int, int, int]]
-    max_aspect_ratio: float
-    debug_image: Optional[np.ndarray]
-
-class ExifMetadata(TypedDict, total=False):
-    """EXIF metadata with optional fields."""
-    focal_length: float
-    focal_length_35mm: float
-    iso: int
-    exposure_time: float
-    f_number: float
-    camera_make: str
-    camera_model: str
-```
+TypedDict describes dictionary keys for static type checkers. It does not validate instances at runtime. Historical TypedDict examples must be distinguished from current `DetectionResult`, which is a dataclass. Current contracts add named attributes, defaults, methods, and schema versions.
 
 ### 6.2 Protocol to ABC Migration (v1.5.10)
 
+```text
+┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
+│ PROTOCOL                               │      │ ABC (this project)                     │
+├────────────────────────────────────────┤      ├────────────────────────────────────────┤
+│ Structural compatibility               │      │ Explicit inheritance                   │
+│ Matching methods/attributes            │      │ Implement abstract methods             │
+│ No required inheritance                │      │ Missing methods prevent                │
+│ Can define methods/defaults            │      │ instantiation                          │
+│ Limited runtime checks with            │      │ Can share default methods              │
+│ @runtime_checkable                     │      │ Registry checks subclass               │
+└────────────────────────────────────────┘      └────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ PROJECT CHOICE                                                                         │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ ABC subclass checks make discovery contracts explicit.                                 │
+│ Both approaches support static tools; neither validates every data field.              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                     PROTOCOL → ABC MIGRATION COMPARISON                     │
-└─────────────────────────────────────────────────────────────────────────────┘
 
-  Protocol-based (v1.5.6-v1.5.9)          ABC-based (v1.5.10+)
-  ┌─────────────────────────────┐        ┌─────────────────────────────┐
-  │ class InputLoader(Protocol):│        │ class BaseInputLoader(ABC): │
-  │     def load(self, ..): ... │   ──▶  │     @abstractmethod         │
-  │                             │        │     def load(self, ..): ... │
-  └─────────────────────────────┘        └─────────────────────────────┘
+**Figure 5. Protocol and ABC: different interface contracts**
 
-  Characteristics:                        Characteristics:
-  • Structural typing (duck typing)       • Nominal typing (inheritance)
-  • No runtime enforcement                • Runtime isinstance() checks
-  • Flexible but less explicit            • Explicit inheritance required
-  • Better for simple interfaces          • Better for complex hierarchies
-```
-
-**Migration Benefits:**
-
-| Aspect | Protocol | ABC (Current) |
-|--------|----------|---------------|
-| Runtime validation | ❌ No | ✅ `isinstance()` works |
-| IDE support | ⚠️ Limited | ✅ Full autocomplete |
-| Error messages | ⚠️ Cryptic | ✅ Clear inheritance errors |
-| Default implementations | ❌ No | ✅ Shared methods |
-| Documentation | ⚠️ Implicit | ✅ Explicit hierarchy |
-
----
+Protocols describe structural compatibility; ABCs require explicit inheritance and prevent instantiating a class with unimplemented abstract methods. Both can provide methods and defaults, and `@runtime_checkable` protocols can support limited runtime checks. IDE support is not exclusive to ABCs. This project uses ABC subclass checks to make discovery and plugin validation explicit.
 
 ## 7. Registry System (v1.5.11-1.5.12)
 
 ### 7.1 Unified Registry Pattern
 
-All plugin registries inherit from `PluginRegistryBase`:
-
-```python
-class PluginRegistryBase(Generic[PluginType]):
-    """Base class providing common registry behaviors."""
-    
-    _plugin_kind: str = "plugin"        # "input", "detector", "output"
-    _discovered: Dict[str, Type] = {}   # Discovered plugins (cached)
-    _custom: Dict[str, Type] = {}       # Runtime-registered plugins
-    
-    @classmethod
-    def discover(cls, force: bool = False) -> Dict[str, Type]:
-        """Discover available plugins (cached, lazy)."""
-        ...
-    
-    @classmethod
-    def get(cls, name: str) -> Type:
-        """Get plugin class by name (case-insensitive)."""
-        ...
-    
-    @classmethod
-    def register(cls, plugin_cls: Type) -> None:
-        """Register a plugin class at runtime."""
-        ...
-    
-    @classmethod
-    def unregister(cls, name: str) -> bool:
-        """Unregister a plugin by name."""
-        ...
-    
-    @classmethod
-    def list_available(cls) -> List[str]:
-        """List all available plugin names."""
-        ...
-```
+Registries inherit `PluginRegistryBase` for discovery caching, runtime registration, removal, and listing. Category subclasses supply validation and instance construction. `discover(force=True)` refreshes discovered classes; runtime overrides are separate.
 
 ### 7.2 Case-Insensitive Lookup (v1.5.11)
 
 ```python
-# All equivalent - names normalized to lowercase
-InputRegistry.get("raw")      # ✓
-InputRegistry.get("RAW")      # ✓ → normalized to "raw"
-InputRegistry.get("Raw")      # ✓ → normalized to "raw"
+from meteor_core.inputs import LoaderRegistry
+from meteor_core.detectors import DetectorRegistry
 
-DetectorRegistry.get("hough")  # ✓
-DetectorRegistry.get("HOUGH")  # ✓ → normalized to "hough"
+assert LoaderRegistry.get("raw") is LoaderRegistry.get("RAW")
+assert DetectorRegistry.get("hough") is DetectorRegistry.get("HOUGH")
 ```
 
 ### 7.3 Configuration Coercion
 
-The registry automatically coerces configuration to the plugin's expected type:
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          CONFIG COERCION FLOW                               │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-  Input Config                    Plugin ConfigType              Result
-  ┌──────────────┐               ┌──────────────┐              ┌───────────┐
-  │ None         │ ──────────▶   │ ConfigType() │  ──────────▶ │ Default   │
-  └──────────────┘               │ (no args)    │              │ Instance  │
-                                 └──────────────┘              └───────────┘
-
-  ┌──────────────┐               ┌──────────────┐              ┌───────────┐
-  │ {"key": val} │ ──────────▶   │ @dataclass   │  ──────────▶ │ Dataclass │
-  │ (dict)       │               │ ConfigType   │              │ Instance  │
-  └──────────────┘               └──────────────┘              └───────────┘
-
-  ┌──────────────┐               ┌──────────────┐              ┌───────────┐
-  │ {"key": val} │ ──────────▶   │ Pydantic     │  ──────────▶ │ Pydantic  │
-  │ (dict)       │               │ BaseModel    │              │ Instance  │
-  └──────────────┘               └──────────────┘              └───────────┘
-
-  ┌──────────────┐                                             ┌───────────┐
-  │ ConfigType() │ ─────────────────────────────────────────▶  │ Pass-     │
-  │ (instance)   │                                             │ through   │
-  └──────────────┘                                             └───────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ SUPPLIED CONFIG             DECLARED TYPE             RESULT                           │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ None -------------------> ConfigType() -----------> default instance                   │
+│                           required fields missing? -> error                            │
+│                                                                                        │
+│ mapping ----------------> dataclass ConfigType ---> dataclass instance                 │
+│ mapping ----------------> Pydantic ConfigType ----> validated model                    │
+│                                                                                        │
+│ matching instance ------> type already matches ---> pass through                       │
+│ incompatible value --------------------------------> config error                      │
+│                                                                                        │
+│ Dataclass annotations alone do not validate every numeric constraint.                  │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
----
+**Figure 6. Configuration coercion before construction**
+
+`None` uses a zero-argument `ConfigType()` when available; a mapping is converted to the declared dataclass or Pydantic model; an already matching instance passes through. Required fields must still be supplied. Unknown fields and incompatible types are rejected or handled according to the config contract; dataclass type hints alone do not validate every numeric value. Pydantic support is optional at the module level.
 
 ## 8. Error Handling and Diagnostics (v1.5.12)
 
 ### 8.1 Exception Hierarchy
 
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ MeteorError                                                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ ├── MeteorLoadError                                                                    │
+│ │   └── MeteorUnsupportedFormatError                                                   │
+│ ├── MeteorValidationError                                                              │
+│ ├── MeteorHookError                                                                    │
+│ ├── MeteorConfigError                                                                  │
+│ └── MeteorOutputError                                                                  │
+│     ├── MeteorWriteError                                                               │
+│     └── MeteorProgressError                                                            │
+│                                                                                        │
+│ message + filepath + original_error + context                                          │
+│ get_diagnostic_info() -> DiagnosticInfo -> format_for_issue()                          │
+│ Report is generated locally; it is not automatically submitted.                        │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           EXCEPTION HIERARCHY                               │
-└─────────────────────────────────────────────────────────────────────────────┘
 
-  MeteorError (Base)
-  ├── message: str
-  ├── filepath: Optional[str]
-  ├── original_error: Optional[BaseException]
-  ├── context: Dict[str, Any]
-  ├── get_diagnostic_info() → DiagnosticInfo
-  └── format_for_issue() → str
-      │
-      ├── MeteorLoadError
-      │   └── File loading failures (RAW decode, I/O errors)
-      │
-      ├── MeteorUnsupportedFormatError
-      │   └── Unsupported file format detected
-      │
-      ├── MeteorValidationError
-      │   └── Parameter validation failures
-      │
-      ├── MeteorConfigError
-      │   └── Configuration errors (invalid presets, conflicts)
-      │
-      ├── MeteorOutputError
-      │   └── Output operation failures
-      │       │
-      │       ├── MeteorWriteError
-      │       │   └── File write failures
-      │       │
-      │       └── MeteorProgressError
-      │           └── Progress file corruption/conflicts
-```
+**Figure 7. Exception hierarchy and diagnostic context**
+
+Errors carry context, file path when applicable, and an original exception. `get_diagnostic_info()` and `format_for_issue()` expose structured diagnostics.
 
 ### 8.2 Structured Logging
 
-All components use the standard `logging` module with consistent patterns:
-
-```python
-import logging
-
-logger = logging.getLogger(__name__)
-
-# Debug: Detailed operation info
-logger.debug(
-    "%s.discover: completed, found %d %s(s): %s",
-    cls.__name__, len(discovered), cls._plugin_kind,
-    ", ".join(sorted(discovered.keys()))
-)
-
-# Info: Normal operation events
-logger.info(
-    "%s.register: registered %s '%s' (%s.%s)",
-    cls.__name__, cls._plugin_kind, name,
-    plugin_cls.__module__, plugin_cls.__name__
-)
-
-# Warning: Recoverable issues
-logger.warning(
-    "%s.get('%s'): %s not found. Available: %s",
-    cls.__name__, name, cls._plugin_kind, available_str
-)
-
-# Error: Failures requiring attention
-logger.error(
-    "%s.register: invalid %s class %s",
-    cls.__name__, cls._plugin_kind, plugin_cls
-)
-```
+Modules use Python logging with per-module loggers. Debug records describe internal work; info records normal events; warnings recoverable issues; errors failures. Parameterized logging delays string interpolation. Logging an event is distinct from persisting detector `metrics` or producing a diagnostic report.
 
 ### 8.3 Diagnostic Reporting
 
-```python
-@dataclass
-class DiagnosticInfo:
-    """Diagnostic information for error reporting."""
-    
-    # System info
-    version: str                    # meteor_core version
-    python_version: str             # Python version
-    platform: str                   # OS and architecture
-    timestamp: str                  # ISO format timestamp
-    
-    # File info (if applicable)
-    filepath: Optional[str]
-    file_exists: Optional[bool]
-    file_size: Optional[int]
-    
-    # Error details
-    error_type: str
-    error_message: str
-    original_error_type: Optional[str]
-    original_error_message: Optional[str]
-    
-    # Additional context
-    context: Dict[str, Any]
-    dependencies: Dict[str, str]    # Package versions
-    
-    def format_for_issue(self, locale: str = "en") -> str:
-        """Generate GitHub issue-ready markdown report."""
-        ...
-```
-
-**Example Diagnostic Report:**
-
-```markdown
-# Meteor Detection - Diagnostic Report
-
-## Diagnostic Information
-- meteor_core version: 1.5.13
-- Python version: 3.12.0
-- Platform: Darwin 23.1.0 (arm64)
-- Timestamp: 2025-12-20T10:30:00+00:00
-
-### File Information
-- Path: /path/to/image.orf
-- Exists: True
-- Size: 15728640 bytes
-
-### Error Details
-- Type: MeteorLoadError
-- Message: Failed to decode RAW file
-- Original Error: LibRaw exception: invalid format
-
-### Dependencies
-- rawpy: 0.19.0
-- numpy: 1.26.0
-- opencv-python: 4.8.1
-```
-
----
+`DiagnosticInfo` includes software/Python/platform information, timestamp, applicable file details, error type/text, original error information, dependency versions, and extra context. It formats Markdown suitable for an issue report; generated values describe the actual run. Labels can be localized, while exception text may remain English. A report is not automatically sent anywhere.
 
 ## 9. Internationalization (v1.5.13)
 
 ### 9.1 Localization Policy
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           LOCALIZATION POLICY                               │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │ LOCALIZED (User-facing)                                                 │
-  │ ├── Progress messages ("処理中...", "Checking...")                       │
-  │ ├── Prompts and confirmations                                           │
-  │ ├── Summary messages ("完了！候補を 5 件抽出しました")                      │
-  │ └── Warning/error descriptions for users                                │
-  └─────────────────────────────────────────────────────────────────────────┘
-
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │ ENGLISH ONLY (System-level)                                             │
-  │ ├── Log messages (DEBUG, INFO, WARNING, ERROR)                          │
-  │ ├── Exception messages and stack traces                                 │
-  │ ├── File names and paths                                                │
-  │ ├── Technical terms ("NPF Rule", "Hough Transform")                     │
-  │ └── Diagnostic reports (for GitHub issues)                              │
-  └─────────────────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
+│ LOCALIZABLE                            │      │ STABLE IDENTIFIERS                     │
+├────────────────────────────────────────┤      ├────────────────────────────────────────┤
+│ Progress and prompts                   │      │ Plugin/config names                    │
+│ User-facing summaries                  │      │ File names and paths                   │
+│ Warning/error labels                   │      │ Code symbols                           │
+│ Diagnostic headings                    │      │ Logs / exception text                  │
+│                                        │      │ generally in English                   │
+│ Locale catalogs supply                 │      │                                        │
+│ available translations                 │      │ Report labels can translate            │
+└────────────────────────────────────────┘      └────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ CONSISTENT TECHNICAL IDENTIFIERS                                                       │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Translate explanations while preserving API names and catalog keys.                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 5**: Localization policy. User-facing messages are localized; system-level content (logs, exceptions, technical terms) remains in English for consistency and issue reporting.
+**Figure 8. Localization boundaries**
+
+Progress, prompts, summaries, and user-facing warning/error labels can be localized. Internal logs, exception text, identifiers, and filesystem names generally stay stable in English. Diagnostic report headings can also be localized; they are not English-only. Technical identifiers remain unchanged in examples, while surrounding explanations can use Japanese terminology.
 
 ### 9.2 Locale Selection
 
-Locale is determined by precedence:
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                       LOCALE SELECTION PRECEDENCE                           │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-  Priority 1: CLI Option
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  python detect_meteors_cli.py --locale ja                               │
-  └─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-  Priority 2: Environment Variable
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  export DETECT_METEORS_LOCALE=ja                                        │
-  └─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-  Priority 3: System Default
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  locale.getdefaultlocale()[0] → "en_US" → "en"                          │
-  └─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-  Fallback: English
-  ┌─────────────────────────────────────────────────────────────────────────┐
-  │  DEFAULT_LOCALE = "en"                                                  │
-  └─────────────────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ SELECT UI LOCALE                                                                       │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ 1. CLI --locale                                                                        │
+│ 2. DETECT_METEORS_LOCALE environment variable                                          │
+│ 3. English default                                                                     │
+│ No automatic operating-system-locale step                                              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ NORMALIZE AND LOOK UP EACH MESSAGE                                                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Example: ja_JP -> ja-jp -> ja -> en                                                    │
+│ Full locale -> language-only catalog -> English catalog                                │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ IF THE KEY IS STILL MISSING                                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Return the key itself                                                                  │
+│ Direct get_message() calls must pass their desired locale                              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 6**: Locale selection precedence. CLI option takes highest priority, followed by environment variable, system default, and finally English as the fallback.
+**Figure 9. Locale selection, then message fallback**
+
+CLI `--locale` → `DETECT_METEORS_LOCALE` environment variable → English. There is no automatic operating-system-locale step. Message lookup normalizes case and separators, tries the full locale, then its language, then English. `get_message()` itself defaults to English; it does not independently read the environment. If a key is absent everywhere, the key itself is returned.
 
 ### 9.3 Message Catalog Format
 
-Message catalogs use YAML with ICU-style plural rules:
-
 ```yaml
-# meteor_core/locales/en/messages.yaml
 ui:
   run:
     summary: "{count, plural, =0 {Complete! No candidates extracted} one {Found # candidate} other {Found # candidates}}"
-  pipeline:
-    found_files: "Found {count} files"
-    processing:
-      start: "Starting processing: {count} image pairs"
-      parallel: "Parallel processing: {workers} workers, batch size: {batch_size}"
-
-# meteor_core/locales/ja/messages.yaml
-ui:
-  run:
-    summary: "{count, plural, =0 {完了！抽出された候補はありませんでした} other {完了！候補を # 件抽出しました}}"
-  pipeline:
-    found_files: "{count} 件のファイルを検出しました"
-    processing:
-      start: "{count} 組の画像を処理開始"
-      parallel: "並列処理: {workers} ワーカー, バッチサイズ: {batch_size}"
 ```
+
+Catalogs live under `meteor_core/locales/<locale>/messages.yaml`. A lightweight formatter supports the project’s ICU-style plural/placeholder subset; it is not a complete ICU MessageFormat engine. Preserve keys and interpolation fields when translating.
 
 ### 9.4 Adding New Languages
 
-To add a new language (e.g., French):
-
-1. **Create locale directory:**
-   ```
-   meteor_core/locales/fr/
-   ├── __init__.py
-   └── messages.yaml
-   ```
-
-2. **Copy English template and translate:**
-   ```yaml
-   # meteor_core/locales/fr/messages.yaml
-   ui:
-     run:
-       summary: "{count, plural, =0 {Terminé ! Aucun candidat extrait} one {Trouvé # candidat} other {Trouvé # candidats}}"
-   ```
-
-3. **Test with locale option:**
-   ```bash
-   python detect_meteors_cli.py --locale fr
-   ```
+Create `meteor_core/locales/<language>/__init__.py` and `messages.yaml`, translate from the English keys, and test with `--locale <language>`. Verify packaged resources and plural behavior; adding a catalog does not automatically add every language’s CLDR plural category to the formatter. Missing keys fall back to English.
 
 ### 9.5 API Usage
 
 ```python
 from meteor_core.i18n import get_message
 
-# Simple message
-msg = get_message("ui.pipeline.found_files", count=42)
-# → "Found 42 files" (en) / "42 件のファイルを検出しました" (ja)
-
-# Plural handling
-msg = get_message("ui.run.summary", count=1)
-# → "Found 1 candidate" (en)
-
-msg = get_message("ui.run.summary", count=5)
-# → "Found 5 candidates" (en) / "完了！候補を 5 件抽出しました" (ja)
+message = get_message("ui.pipeline.found_files", locale="ja", count=42)
+summary = get_message("ui.run.summary", locale="en", count=1)
 ```
 
----
+Pass the desired locale explicitly in direct API use. The same key resolves to translated text when available.
 
 ## 10. Summary
 
-Version 1.5.6 through 1.5.13 introduced comprehensive architectural enhancements:
-
-1. **Plugin Architecture (v1.5.6)**: Modular design with three plugin categories (inputs, detectors, outputs), enabling third-party extensions without modifying core code
-
-2. **Type Safety (v1.5.7)**: TypedDict classes for structured data validation, improving IDE support and catching errors at development time
-
-3. **Code Quality (v1.5.8-1.5.9)**: flake8 linting, Black formatting, pre-commit hooks, and PEP 621 project configuration
-
-4. **ABC Migration (v1.5.10)**: Transition from Protocol to Abstract Base Classes, providing runtime validation and clearer inheritance hierarchies
-
-5. **Registry System (v1.5.11-1.5.12)**: Unified `PluginRegistryBase` with case-insensitive lookup, automatic configuration coercion, and multiple discovery mechanisms
-
-6. **Error Handling (v1.5.12)**: Comprehensive exception hierarchy with `MeteorError` family, structured logging, and diagnostic reporting for GitHub issues
-
-7. **Internationalization (v1.5.13)**: Multilingual UI support with YAML message catalogs, ICU-style plural rules, and locale selection hierarchy
-
-These enhancements establish a solid foundation for the v2.0 stable release, enabling community contributions, machine learning integration, and global accessibility.
-
----
+Plugins separate file loading, detection, and output; registries combine deterministic discovery with process-local overrides. Current extensions should return versioned dataclass contracts, validate their configuration, and document image/score semantics. Localization improves user-facing messages without changing technical identifiers.
 
 ## References
 
 ### Plugin Development
 
-1. [PLUGIN_AUTHOR_GUIDE](https://github.com/shin3tky/detect_meteors/blob/main/PLUGIN_AUTHOR_GUIDE.md) — Comprehensive plugin development documentation
-
-2. Python Packaging Authority. "Entry Points Specification." https://packaging.python.org/en/latest/specifications/entry-points/
+- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/7625b0a/docs/PLUGIN_AUTHOR_GUIDE.md)
+- [Python Packaging entry points](https://packaging.python.org/en/latest/specifications/entry-points/)
 
 ### Type System
 
-3. Python Documentation. "typing — Support for type hints." https://docs.python.org/3/library/typing.html
-
-4. PEP 589 — TypedDict: Type Hints for Dictionaries with a Fixed Set of Keys
+- [Python typing](https://docs.python.org/3/library/typing.html)
+- [PEP589: TypedDict](https://peps.python.org/pep-0589/)
+- [Python dataclasses](https://docs.python.org/3/library/dataclasses.html)
 
 ### Internationalization
 
-5. ICU User Guide. "Formatting Messages." https://unicode-org.github.io/icu/userguide/format_parse/messages/
-
-6. CLDR Plural Rules. https://cldr.unicode.org/index/cldr-spec/plural-rules
+- [meteor_core/i18 n.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/i18n.py)
+- [ICU MessageFormat reference](https://unicode-org.github.io/icu/userguide/format_parse/messages/) — broader specification; the project implements a subset.
 
 ### Related Documents
 
-- [[Technical Processing Overview|Technical Processing Overview]] — Main system architecture and algorithms
-- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]] — Auto-parameter estimation methodology
-- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] — NPF Rule and EXIF metadata integration
-- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]] — Sensor presets and fisheye correction
-
----
+- [[Technical Processing Overview|Technical Processing Overview]]
+- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
+- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+- [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
+- [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
 
 ## Document Version
 
-| Field | Value |
-|-------|-------|
-| Document Version | 1.1 |
-| Last Updated | 2025-12-29 |
-| Software Version | 1.5.13 |
-| Predecessor | [[Technical Processing Overview Advanced Sensor & Optics Support]] |
-| Successor | [[Technical Processing Overview Hook System Architecture]] |
+Reviewed edition:2026-10-06, software 1.6.10.
+
+Predecessor: [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
+
+Successor: [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
+
+---
+
+Last reviewed: 2026-10-06 · Software version: 1.6.10

@@ -1,931 +1,542 @@
 # Technical Processing Overview: Advanced Sensor & Optics Support
 
+[[日本語|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]]
+
+
+
 ## Sensor Type Presets and Fisheye Lens Correction
 
 ### Abstract
 
-Version 1.5 introduced significant improvements in camera configuration and specialized optics handling. This document describes the unified sensor type preset system, medium format support with sub-1.0 crop factors, sensor override validation, and fisheye lens correction using equisolid angle projection. These enhancements reduce configuration complexity while extending support to professional medium format cameras and specialized wide-angle optics.
-
-For the complete system architecture, see [[Technical Processing Overview|Technical Processing Overview]].
-
----
+Version 1.5 added unified sensor presets, medium-format crop factors, override warnings, and fisheye parameter estimates. These features simplify initial configuration. Preset pitch values are representative; fisheye calculations are code-level approximations rather than calibrated lens corrections. See [[Technical Processing Overview|Technical Processing Overview]] for the processing sequence.
 
 ## 1. Introduction
 
 ### 1.1 Evolution from v1.4
 
-Version 1.4 established physics-based parameter optimization through NPF Rule integration. However, accurate NPF calculation still required users to specify multiple sensor parameters manually. Version 1.5 addresses this through unified presets and specialized optics support.
+The metadata-based heuristics require sensor and lens assumptions. Presets group sensor width, crop factor, and representative pitch into one choice; overrides remain available for a specific camera. The lens focal length is still separate because it depends on the installed lens.
 
 ### 1.2 Feature Overview
 
-| Feature | Impact |
-|---------|--------|
-| Sensor Type Presets | Single-parameter camera configuration |
-| Medium Format Support | Crop factors < 1.0 for large sensors |
-| Override Validation | Misconfiguration detection and warnings |
-| Fisheye Correction | Position-dependent focal length compensation |
+- Sensor presets: set related sensor values together.
+- Medium format: support stored crop factors below one.
+- Override validation: warn on large differences from a chosen preset.
+- Fisheye: adjust NPF and trail proxies using an equisolid-inspired model.
 
 ### 1.3 System Architecture
 
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ --sensor-type -> normalized preset lookup                                              │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Type             | Width mm       | Crop           | Pitch um                          │
+│ ------------     | ------------   | ------------   | ------------                      │
+│ 1INCH            | 13.2           | 2.7            | 2.4                               │
+│ MFT              | 17.3           | 2.0            | 3.7                               │
+│ APS-C            | 23.5           | 1.5            | 3.9                               │
+│ APS-C_CANON      | 22.3           | 1.6            | 3.2                               │
+│ APS-H            | 27.9           | 1.3            | 5.7                               │
+│ FF               | 36.0           | 1.0            | 4.3                               │
+│ MF44X33          | 43.8           | 0.79           | 3.76                              │
+│ MF54X40          | 53.4           | 0.64           | 4.6                               │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ RESOLVE SETTINGS                                                                       │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Individual CLI overrides > preset values                                               │
+│ Focal length depends on lens metadata or a separate supplied value                     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ VALIDATE OVERRIDES                                                                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Width deviation >30%? -> warn                                                          │
+│ Pitch deviation >50%? -> warn                                                          │
+│ Intentional overrides remain usable                                                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ OPTIONAL FISHEYE ESTIMATES                                                             │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Equivalent focal x 0.707; stored trail proxy x 1.414                                   │
+│ Scalar parameter estimates, not image rectification                                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ NPF METRICS                                                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Selected pitch + focal/aperture/exposure -> recommendation                             │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                         SENSOR CONFIGURATION SYSTEM                         │
-└─────────────────────────────────────────────────────────────────────────────┘
 
-                          ┌─────────────────────────┐
-                          │   --sensor-type MFT     │
-                          └────────────┬────────────┘
-                                       │
-                                       ▼
-  ┌────────────────────────────────────────────────────────────────────────┐
-  │                         SENSOR PRESET LOOKUP                           │
-  │  ┌─────────────────────────────────────────────────────────────────┐   │
-  │  │  SENSOR_PRESETS = {                                             │   │
-  │  │    "1INCH":     { crop: 2.7,  width: 13.2mm, pitch: 2.4μm }     │   │
-  │  │    "MFT":       { crop: 2.0,  width: 17.3mm, pitch: 3.3μm }     │   │
-  │  │    "APS-C":     { crop: 1.5,  width: 23.5mm, pitch: 3.9μm }     │   │
-  │  │    "APS-C_CANON":{ crop: 1.6, width: 22.3mm, pitch: 4.1μm }     │   │
-  │  │    "APS-H":     { crop: 1.3,  width: 27.9mm, pitch: 5.7μm }     │   │
-  │  │    "FF":        { crop: 1.0,  width: 36.0mm, pitch: 4.3μm }     │   │
-  │  │    "MF44X33":   { crop: 0.79, width: 43.8mm, pitch: 3.76μm }    │◀──┼─ Medium Format
-  │  │    "MF54X40":   { crop: 0.64, width: 53.4mm, pitch: 4.6μm }     │   │
-  │  │  }                                                              │   │
-  │  └─────────────────────────────────────────────────────────────────┘   │
-  └──────────────────────────────────┬─────────────────────────────────────┘
-                                     │
-           ┌─────────────────────────┼─────────────────────────┐
-           │                         │                         │
-           ▼                         ▼                         ▼
-  ┌─────────────────┐    ┌─────────────────────┐    ┌─────────────────────┐
-  │ CLI Overrides   │    │ Override Validation │    │ Fisheye Correction  │
-  │ (Priority 1)    │    │                     │    │                     │
-  ├─────────────────┤    ├─────────────────────┤    ├─────────────────────┤
-  │ --sensor-width  │    │ sensor_width: ±30%  │    │ --fisheye flag      │
-  │ --pixel-pitch   │    │ pixel_pitch: ±50%   │    │                     │
-  │ --focal-factor  │    │                     │    │ f_eff = f × cos(θ/2)│
-  │                 │    │ ⚠ Warning if        │    │                     │
-  │ Overrides       │    │   deviation exceeds │    │ Uses edge focal for │
-  │ preset values   │    │   threshold         │    │ NPF calculation     │
-  └────────┬────────┘    └──────────┬──────────┘    └──────────┬──────────┘
-           │                        │                          │
-           └────────────────────────┼──────────────────────────┘
-                                    │
-                                    ▼
-                    ┌───────────────────────────────┐
-                    │   NPF Rule Calculation        │
-                    │   (with corrected parameters) │
-                    └───────────────────────────────┘
-```
+**Figure 1. Sensor configuration and optical assumptions**
 
-**Figure 1**: Sensor configuration system architecture. The `--sensor-type` option triggers preset lookup, with support for CLI overrides, validation warnings, and fisheye correction before NPF calculation.
-
----
+**Diagram notes.** Sensor/lens setup. No camera-model database or image rectification is implied.
 
 ## 2. Sensor Type Preset System
 
 ### 2.1 Problem Statement
 
-Prior to v1.5, accurate NPF calculation required specifying multiple parameters:
-
-```bash
-# v1.4: Error-prone multi-parameter configuration
-python detect_meteors_cli.py --auto-params \
-  --sensor-width 17.3 \
-  --focal-factor 2.0 \
-  --pixel-pitch 3.3
-```
-
-This approach had several drawbacks:
-- Required users to look up sensor specifications
-- Error-prone (easy to mix up values between cameras)
-- No validation of parameter consistency
-- Verbose command lines
+Entering sensor width, crop factor, and pitch separately is verbose and makes inconsistent combinations easier. A single format still contains cameras with different pixel pitches, so grouping values cannot replace checking the camera’s specifications.
 
 ### 2.2 Solution: Unified Presets
 
 ```bash
-# Single parameter replaces all sensor configuration
 python detect_meteors_cli.py --auto-params --sensor-type MFT
 ```
 
+This sets crop factor 2.0, width 17.3 mm, and pitch 3.7 μm unless overridden. It supplies no focal length or aperture.
+
 ### 2.3 Preset Data Structure
 
-```python
-SENSOR_PRESETS = {
-    "1INCH": {
-        "focal_factor": 2.7,
-        "sensor_width": 13.2,
-        "pixel_pitch": 2.4,
-        "description": "1-inch sensor (Sony RX100, Nikon 1 series)"
-    },
-    "MFT": {
-        "focal_factor": 2.0,
-        "sensor_width": 17.3,
-        "pixel_pitch": 3.3,
-        "description": "Micro Four Thirds (Olympus, Panasonic)"
-    },
-    "APS-C": {
-        "focal_factor": 1.5,
-        "sensor_width": 23.5,
-        "pixel_pitch": 3.9,
-        "description": "APS-C (Sony, Nikon, Fujifilm)"
-    },
-    "APS-C_CANON": {
-        "focal_factor": 1.6,
-        "sensor_width": 22.3,
-        "pixel_pitch": 4.1,
-        "description": "APS-C Canon"
-    },
-    "APS-H": {
-        "focal_factor": 1.3,
-        "sensor_width": 27.9,
-        "pixel_pitch": 5.7,
-        "description": "APS-H (Canon 1D series)"
-    },
-    "FF": {
-        "focal_factor": 1.0,
-        "sensor_width": 36.0,
-        "pixel_pitch": 4.3,
-        "description": "Full Frame 35mm"
-    },
-    # Medium format additions
-    "MF44X33": {
-        "focal_factor": 0.79,
-        "sensor_width": 43.8,
-        "pixel_pitch": 3.76,
-        "description": "Medium Format 44x33 (Fujifilm GFX, Hasselblad X)"
-    },
-    "MF54X40": {
-        "focal_factor": 0.64,
-        "sensor_width": 53.4,
-        "pixel_pitch": 4.6,
-        "description": "Medium Format 54x40 (Hasselblad H6D-100c)"
-    },
-}
-```
+| Sensor type | Width (mm) | Crop factor | Pixel pitch (μm) |
+| --- | --- | --- | --- |
+| 1INCH | 13.2 | 2.7 | 2.4 |
+| MFT | 17.3 | 2.0 | 3.7 |
+| APS-C | 23.5 | 1.5 | 3.9 |
+| APS-C_CANON | 22.3 | 1.6 | 3.2 |
+| APS-H | 27.9 | 1.3 | 5.7 |
+| FF | 36.0 | 1.0 | 4.3 |
+| MF44X33 | 43.8 | 0.79 | 3.76 |
+| MF54X40 | 53.4 | 0.64 | 4.6 |
+
+Each dictionary contains `focal_factor`, `sensor_width`, `pixel_pitch`, and `description`. These are the current source values. A preset pitch is used directly; specifying sensor width alone does not supersede a pitch already supplied by the preset.
 
 ### 2.4 Preset Lookup with Alias Support
 
-```python
-def get_sensor_preset(sensor_type: str) -> Optional[Dict]:
-    """
-    Retrieve sensor preset by type name.
-    
-    Supports case-insensitive lookup and common aliases.
-    """
-    normalized = sensor_type.upper().replace("-", "_")
-    
-    # Alias mapping for user convenience
-    aliases = {
-        "APSC": "APS-C",
-        "APSC_CANON": "APS-C_CANON",
-        "APSH": "APS-H",
-        "MF44": "MF44X33",
-        "MF54": "MF54X40",
-    }
-    
-    if normalized in aliases:
-        normalized = aliases[normalized]
-    
-    return SENSOR_PRESETS.get(normalized)
-```
+`get_sensor_preset()` uppercases names and replaces hyphens and spaces with underscores, then looks up the stored key. Stored aliases include `1INCH`/`1_INCH`, `APSC`/`APS_C`, `APSC_CANON`/`APS_C_CANON`, `APSH`/`APS_H`, `FF`/`FULLFRAME`, `MF44X33`/`MF44_33`, and `MF54X40`/`MF54_40`. Thus `APS-C` works; `MF44` and `MF54` are not supported aliases. Unknown types return `None` and the CLI reports an invalid sensor configuration.
 
 ### 2.5 Parameter Override Priority
 
-```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                        PARAMETER PRIORITY HIERARCHY                        │
-├────────────────────────────────────────────────────────────────────────────┤
-│                                                                            │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │ PRIORITY 1: Explicit CLI Arguments (Highest)                        │   │
-│  │   --sensor-width 23.5 --pixel-pitch 4.0                             │   │
-│  │   • Always takes precedence over preset values                      │   │
-│  │   • Enables fine-tuning for specific camera models                  │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                              │                                             │
-│                              ▼                                             │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │ PRIORITY 2: Sensor Preset Values                                    │   │
-│  │   --sensor-type MFT                                                 │   │
-│  │   • Used when CLI args not specified                                │   │
-│  │   • Provides validated, consistent parameter sets                   │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                              │                                             │
-│                              ▼                                             │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │ PRIORITY 3: System Defaults (Lowest)                                │   │
-│  │   • Used when no preset or CLI args specified                       │   │
-│  │   • Falls back to v1.3 image-based estimation                       │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                                                                            │
-└────────────────────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ PRIORITY 1: individual sensor CLI values                                               │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ --sensor-width / --pixel-pitch / --focal-factor                                        │
+│ Supplied values take precedence over the selected preset                               │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ PRIORITY 2: selected sensor preset                                                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Fill values not supplied individually                                                  │
+│ MFT: width 17.3 mm, pitch 3.7 um, crop 2.0                                             │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ PRIORITY 3: unspecified sensor values                                                  │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Remain None until downstream resolution                                                │
+│ No preset alone does not force image-based fallback                                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ NPF PIXEL PITCH                                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Supplied or preset pitch? YES -> use it directly                                       │
+│ NO -> width + metadata resolution? YES -> compute pitch                                │
+│                                   NO -> default 4.0 um                                 │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Figure 2**: Parameter priority hierarchy. Explicit CLI arguments override preset values, which in turn override system defaults, enabling fine-tuned customization while maintaining convenience.
+**Figure 2. Overrides, presets, and pixel-pitch resolution**
+
+Individual CLI sensor values take precedence over preset values; without either, values remain unspecified. NPF pitch resolution then uses a supplied pitch, width/resolution calculation, or default 4.0 μm. Missing a preset does not automatically imply empirical fallback if the required NPF metadata is otherwise available. Focal precedence is explicit `--focal-length`, EXIF equivalent focal length, actual EXIF focal length×crop factor, then actual focal length when no factor is available; NPF metrics still specifically require the equivalent field.
 
 ### 2.6 Listing Available Presets
 
 ```bash
-python detect_meteors_cli.py --list-sensor-types
+python detect_meteors_cli.py --list-sensor-types --locale ja
 ```
 
-**Output:**
-```
-Available Sensor Types:
-============================================================
-  1INCH       : 1-inch sensor (Sony RX100, Nikon 1 series)
-                Crop: 2.7×, Width: 13.2mm, Pitch: 2.4μm
-  MFT         : Micro Four Thirds (Olympus, Panasonic)
-                Crop: 2.0×, Width: 17.3mm, Pitch: 3.3μm
-  APS-C       : APS-C (Sony, Nikon, Fujifilm)
-                Crop: 1.5×, Width: 23.5mm, Pitch: 3.9μm
-  APS-C_CANON : APS-C Canon
-                Crop: 1.6×, Width: 22.3mm, Pitch: 4.1μm
-  APS-H       : APS-H (Canon 1D series)
-                Crop: 1.3×, Width: 27.9mm, Pitch: 5.7μm
-  FF          : Full Frame 35mm
-                Crop: 1.0×, Width: 36.0mm, Pitch: 4.3μm
-  MF44X33     : Medium Format 44x33 (Fujifilm GFX, Hasselblad X)
-                Crop: 0.79×, Width: 43.8mm, Pitch: 3.76μm
-  MF54X40     : Medium Format 54x40 (Hasselblad H6D-100c)
-                Crop: 0.64×, Width: 53.4mm, Pitch: 4.6μm
-============================================================
-```
-
----
+The displayed values come from `SENSOR_PRESETS`; consult the command for exact labels and aliases rather than treating a historical screenshot as the current list.
 
 ## 3. Medium Format Support
 
 ### 3.1 Technical Challenge
 
-Medium format sensors are **larger** than the 35mm full-frame reference, resulting in:
-
-- **Crop factor < 1.0**: Wider field of view than 35mm equivalent
-- **Reverse focal length multiplication**: Lenses appear "wider" than their nominal value
+A sensor larger than 36×24 mm has a diagonal crop factor below one. The actual lens focal length remains unchanged; only the field-of-view comparison changes. An 80 mm lens does not physically become a 63.2 mm lens when used on MF44X33.
 
 ### 3.2 Mathematical Foundation
 
-**Crop Factor Calculation:**
-
-$$\text{Crop Factor} = \frac{d_{35mm}}{d_{sensor}}$$
-
-where:
-- $d_{35mm} = \sqrt{36^2 + 24^2} = 43.27\text{mm}$ (35mm diagonal)
-- $d_{sensor}$ = sensor diagonal
-
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ DIAGONAL REFERENCE AND EQUIVALENCE                                                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Full frame      36.0 x 24.0 mm      diagonal 43.27 mm                                  │
+│ +-----------------------+                                                              │
+│ |                       |      c = 43.27 / sensor_diagonal                             │
+│ +-----------------------+                                                              │
+│                                                                                        │
+│ MF44X33         43.8 x 32.9 mm      diagonal 54.78 mm                                  │
+│ +-----------------------------+    stored c = 0.79                                     │
+│ |                             |                                                        │
+│ |                             |                                                        │
+│ +-----------------------------+                                                        │
+│                                                                                        │
+│ MF54X40         53.4 x 40.0 mm      diagonal 66.72 mm                                  │
+│ +-----------------------------------+                                                  │
+│ |                                   |  geometric c ~0.6485                             │
+│ |                                   |  stored c = 0.64                                 │
+│ +-----------------------------------+                                                  │
+│ Outlines are schematic; diagonal equivalence is not exact horizontal FOV.              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                        CROP FACTOR COMPARISON                               │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│   Sensor Format     Dimensions      Diagonal     Crop Factor                │
-│   ─────────────────────────────────────────────────────────                 │
-│   35mm Full Frame   36×24mm         43.27mm      1.00                       │
-│   MF44X33           43.8×32.9mm     54.78mm      0.79                       │
-│   MF54X40           53.4×40mm       66.70mm      0.64                       │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
 
-### 3.3 35mm Equivalent Focal Length
+**Figure 3. Sensor diagonals and stored crop factors**
 
-For medium format (crop factor < 1.0):
+$$
+c=\frac{\sqrt{36^2+24^2}}{\sqrt{W_s^2+H_s^2}}.
+$$
 
-$$f_{35mm} = f_{actual} \times \text{crop factor}$$
+The reference diagonal is about 43.27 mm. MF44X33 has diagonal about 54.78 mm and c≈0.790. MF54X40 has diagonal about 66.72 mm and c≈0.6485; the code stores 0.64, rather than calculating this value from dimensions. Aspect-ratio differences mean diagonal equivalence is not exact horizontal-FOV equivalence.
 
-**Examples:**
-- 80mm on MF44X33: $80 \times 0.79 = 63.2\text{mm}$ equivalent
-- 80mm on MF54X40: $80 \times 0.64 = 51.2\text{mm}$ equivalent
+### 3.3 35 mm Equivalent Focal Length
+
+$$
+f_{35}=f_{\mathrm{actual}}c.
+$$
+
+With stored factors, 80 mm gives 63.2 mm equivalent for MF44X33 and 51.2 mm for MF54X40. Metadata may already contain the equivalent value; do not multiply that value again.
 
 ### 3.4 NPF Rule with Medium Format
 
-The NPF formula remains unchanged, but the 35mm equivalent focal length is lower:
-
-$$t_{npf} = \frac{35N + 30p}{f_{35mm}}$$
-
-**Real-World Example: Fujifilm GFX 100S with 80mm f/1.7**
-
-```
-Given:
-  Sensor: MF44X33 (43.8×32.9mm)
-  Pixel pitch: 3.76μm
-  Actual focal: 80mm
-  35mm equiv: 80 × 0.79 = 63.2mm
-  Aperture: f/1.7
-
-NPF Calculation:
-  numerator = (35 × 1.7) + (30 × 3.76)
-            = 59.5 + 112.8
-            = 172.3
-  
-  t_npf = 172.3 / 63.2 = 2.73 seconds
-
-Result:
-  Maximum exposure before star trailing: 2.73s
+```text
+┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
+│ OPTICAL INPUTS                         │      │ CODE CONVENTION                        │
+├────────────────────────────────────────┤      ├────────────────────────────────────────┤
+│ Actual lens: 80 mm                     │      │ MF44X33 crop: 0.79                     │
+│ Aperture: f/1.7                        │      │ Equivalent focal: 63.2 mm              │
+│ Physical pitch: 3.76 um                │      │ Code: 172.3 / 63.2                     │
+│ Numerator: 172.3                       │      │ Recommendation: 2.7263 s               │
+└────────────────────────────────────────┘      └────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ USUAL SIMPLIFIED NPF CONVENTION                                                        │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Use actual 80 mm with physical pitch -> 172.3 / 80 = 2.1538 s                          │
+│ The difference is a convention in the implementation, not a changed lens.              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
----
+**Figure 4. Actual versus equivalent focal length in NPF calculations**
+
+For supplied pitch 3.76 μm, f/1.7, and equivalent 63.2 mm, the code calculates `(35×1.7 + 30×3.76)/63.2 = 2.7263 s`. This is an implementation calculation, not a measured sharpness limit. Using actual 80 mm in the usual simplified formula instead gives 2.1538 s. The program passes 35 mm-equivalent focal length and physical pixel pitch to this formula. This is the implementation convention; the usual simplified NPF formula uses actual lens focal length with physical pixel pitch. The values can therefore differ for crop and medium format sensors. Treat the output as a heuristic recommendation, not a calibrated exposure limit.
 
 ## 4. Sensor Override Validation
 
 ### 4.1 Purpose
 
-Detect potential misconfiguration when users override preset values with significantly different parameters.
+Warn when a manual width or pitch differs substantially from the chosen preset. This is a consistency check against representative values, not camera-specification verification.
 
 ### 4.2 Problem Scenario
 
 ```bash
-# Common mistake: Wrong sensor type selected
-python detect_meteors_cli.py --auto-params \
-  --sensor-type MFT \
-  --sensor-width 23.5  # This is APS-C width, not MFT!
+python detect_meteors_cli.py --auto-params --sensor-type MFT --sensor-width 23.5
 ```
 
-Without validation, this would silently produce incorrect NPF calculations.
+The width differs by about 35.8% from 17.3 mm and triggers a warning. The value is still used. A supplied preset pitch remains 3.7 μm unless overridden separately.
 
 ### 4.3 Validation Algorithm
 
-```python
-def validate_sensor_overrides(args, preset: Dict) -> List[str]:
-    """
-    Validate user overrides against preset values.
-    
-    Warning Thresholds:
-        - sensor_width: ±30% deviation triggers warning
-        - pixel_pitch: ±50% deviation triggers warning
-    
-    Returns:
-        List of warning messages (empty if no issues)
-    """
-    warnings = []
-    
-    if preset is None:
-        return warnings  # No preset to validate against
-    
-    # Check sensor_width deviation
-    if args.sensor_width:
-        preset_width = preset['sensor_width']
-        deviation = abs(args.sensor_width - preset_width) / preset_width
-        
-        if deviation > 0.30:  # >30% deviation
-            warnings.append(
-                f"--sensor-width {args.sensor_width}mm deviates "
-                f"{deviation*100:.1f}% from --sensor-type {args.sensor_type} "
-                f"preset ({preset_width}mm)"
-            )
-    
-    # Check pixel_pitch deviation
-    if args.pixel_pitch:
-        preset_pitch = preset['pixel_pitch']
-        deviation = abs(args.pixel_pitch - preset_pitch) / preset_pitch
-        
-        if deviation > 0.50:  # >50% deviation
-            warnings.append(
-                f"--pixel-pitch {args.pixel_pitch}μm deviates "
-                f"{deviation*100:.1f}% from --sensor-type {args.sensor_type} "
-                f"preset ({preset_pitch}μm)"
-            )
-    
-    return warnings
-```
+For each supplied override, deviation is $|v-v_{\mathrm{preset}}|/v_{\mathrm{preset}}$. Sensor width warns when deviation is **greater than**30%; pitch warns when it is **greater than**50%. Exact equality does not trigger the deviation warning. No selected preset means no comparison of this kind.
 
 ### 4.4 Threshold Rationale
 
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ DEVIATION = abs(override - preset) / preset                                            │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Width: > 0.30 -> warning        Pitch: > 0.50 -> warning                               │
+│ At exactly 0.30 or 0.50 -> no deviation warning                                        │
+│                                                                                        │
+│ Example width: MFT 17.3 -> supplied 23.5 mm                                            │
+│                (23.5 - 17.3) / 17.3 = 35.8% -> WARN                                    │
+│                                                                                        │
+│ Example pitch: MFT 3.7 -> supplied 4.0 um                                              │
+│                (4.0 - 3.7) / 3.7 = 8.1% -> no warning                                  │
+│ Inside a tolerance is not proof of a correct camera specification.                     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                      VALIDATION THRESHOLD RATIONALE                         │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│  SENSOR WIDTH (±30% threshold)                                              │
-│  ─────────────────────────────                                              │
-│    • Sensor sizes are fixed physical characteristics                        │
-│    • 30% deviation strongly indicates wrong sensor type                     │
-│    • Example: MFT (17.3mm) vs APS-C (23.5mm) = 35.8% difference → WARNING   │
-│                                                                             │
-│  PIXEL PITCH (±50% threshold)                                               │
-│  ────────────────────────────                                               │
-│    • Pixel pitch varies more within same sensor format                      │
-│    • High-resolution vs standard resolution variants                        │
-│                                                                             │
-│    Examples (within same format - no warning):                              │
-│      OM-1 (3.3μm) vs E-M1X (3.7μm) = 12% difference ✓                       │
-│      OM-1 (3.3μm) vs FF default (4.3μm) = 30% difference ✓                  │
-│                                                                             │
-│    Example (wrong format - warning):                                        │
-│      OM-1 (3.3μm) vs wrong preset (7.0μm) = 112% difference → WARNING       │
-│                                                                             │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+
+**Figure 5. Deviation thresholds with strict boundary tests**
+
+Width usually varies less within a nominal format than pixel pitch, which also depends on resolution. The chosen 30%/50% tolerances accommodate variation while highlighting large mismatches. A value inside the tolerance can still be wrong, and a legitimate unusual sensor can exceed it.
 
 ### 4.5 Warning Display
 
-```
-======================================================================
-⚠ Warning: --sensor-width 23.5mm deviates 35.8% from 
-           --sensor-type MFT preset (17.3mm)
-======================================================================
-```
+Warnings identify the option, supplied value, selected sensor type, reference value, and relative deviation. User-facing text can be localized. Refer to `validate_sensor_overrides()` for exact wording and values.
 
 ### 4.6 Design Philosophy
 
-**Non-blocking warnings**: Processing continues after displaying warnings. This preserves flexibility for legitimate use cases:
-
-- Testing different configurations
-- Using non-standard sensor modifications
-- Compensating for specific optical characteristics
-- Research and experimentation
-
----
+Deviation warnings allow processing to continue with an intentional override. Separate CLI validation can reject invalid sensor names or out-of-range values. A nonblocking deviation warning should not be confused with acceptance of every possible configuration.
 
 ## 5. Fisheye Lens Correction
 
 ### 5.1 The Fisheye Problem
 
-Fisheye lenses use non-rectilinear projection geometries, causing:
-
-1. **Varying magnification** across the image
-2. **Position-dependent effective focal length**
-3. **Non-uniform star trail lengths**
-
-Without correction, NPF calculations based on nominal focal length are:
-- **Too conservative** for the image center
-- **Potentially insufficient** for the image edges
-
+```text
+┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
+│ RECTILINEAR                            │      │ EQUISOLID FISHEYE                      │
+├────────────────────────────────────────┤      ├────────────────────────────────────────┤
+│ r = f x tan(theta)                     │      │ r = 2f x sin(theta/2)                  │
+│                                        │      │                                        │
+│ Angular grid:                          │      │ Angular grid:                          │
+│ | | | | | | | |                        │      │    .--------.                          │
+│ ||||| near center                      │      │   /    |     \                         │
+│ spacing changes at edge                │      │  ( ----+----  )                        │
+│                                        │      │   \    |     /                         │
+│ Local scale varies                     │      │    .--------.                          │
+│ even without fisheye                   │      │                                        │
+│                                        │      │ Radial and tangential                  │
+│                                        │      │ scales differ                          │
+└────────────────────────────────────────┘      └────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ DIAGRAMS ARE SCHEMATIC                                                                 │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ A single scalar cannot capture every position and motion direction.                    │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                        FISHEYE PROJECTION PROBLEM                          │
-├────────────────────────────────────────────────────────────────────────────┤
-│                                                                            │
-│            Rectilinear Lens                    Fisheye Lens                │
-│         ┌─────────────────────┐           ┌─────────────────────┐          │
-│         │                     │           │         ╭─╮         │          │
-│         │  ═══════════════    │           │     ╭───╯ ╰───╮     │          │
-│         │  ═══════════════    │           │   ╭─╯         ╰─╮   │          │
-│         │  ═══════════════    │           │  ╭╯             ╰╮  │          │
-│         │  ═══════════════    │           │  │               │  │          │
-│         │                     │           │  ╰╮             ╭╯  │          │
-│         └─────────────────────┘           └─────────────────────┘          │
-│                                                                            │
-│         Uniform magnification              Decreasing magnification        │
-│         across entire frame                toward edges                    │
-│                                                                            │
-│         f_eff = f_nominal                  f_eff = f × cos(θ/2)            │
-│         (everywhere)                       (position-dependent)            │
-│                                                                            │
-└────────────────────────────────────────────────────────────────────────────┘
-```
+
+**Figure 6. Projection changes local angular scale**
+
+Fisheye projection changes the mapping from sky angle to pixel displacement across the field. Even rectilinear projection has varying local angular scale; it is not uniform everywhere. A single scalar cannot generally describe radial and tangential motion across a fisheye image.
 
 ### 5.2 Equisolid Angle Projection
 
-The **equisolid angle projection** is the most common fisheye projection model. It preserves area relationships:
+$$
+r=2 f\sin(\theta/2),\qquad \frac{dr}{d\theta}=f\cos(\theta/2).
+$$
 
-**Projection Formula:**
-
-$$r = 2f \cdot \sin\left(\frac{\theta}{2}\right)$$
-
-where:
-- $r$ = distance from image center (normalized: 0 at center, 1 at edge)
-- $f$ = nominal focal length
-- $\theta$ = angle from optical axis (0° at center, 90° at edge for 180° FOV)
-
-**Magnification (derivative):**
-
-$$\frac{dr}{d\theta} = f \cdot \cos\left(\frac{\theta}{2}\right)$$
-
-- At center ($\theta = 0°$): $dr/d\theta = f \times 1.0 = f$ (nominal magnification)
-- At edge ($\theta = 90°$): $dr/d\theta = f \times 0.707 \approx 0.707f$ (reduced magnification)
+r and f have the same length unit; θ is an angle in radians, not normalized radius. At θ=90°, radial angular scale is 0.707 f. Equal-area projection concerns solid angle to image area; it does not by itself guarantee uniform recorded brightness.
 
 ### 5.3 Effective Focal Length
 
-The effective focal length at any image position:
-
-$$f_{eff}(r) = f_{nominal} \times \cos\left(\frac{\theta}{2}\right)$$
-
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ CODE APPROXIMATION: theta = q x 90 degrees; nominal f = 16 mm                          │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Radius q       | theta deg      | cos(theta/2)       | f_eff mm                        │
+│ 0.00           | 0.0            | 1.000              | 16.00                           │
+│ 0.25           | 22.5           | 0.981              | 15.69                           │
+│ 0.50           | 45.0           | 0.924              | 14.78                           │
+│ 0.75           | 67.5           | 0.831              | 13.30                           │
+│ 1.00           | 90.0           | 0.707              | 11.31                           │
+│                                                                                        │
+│ Field cross-section:                                                                   │
+│ edge       middle       center       middle       edge                                 │
+│ 11.31 ---- 14.78 ------- 16.00 ------- 14.78 ---- 11.31 mm                             │
+│                                                                                        │
+│ Exact equisolid inversion: theta = 2 x asin(q x sin(45 deg))                           │
+│ The code uses the linear angular approximation, not this inverse.                      │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                 EFFECTIVE FOCAL LENGTH VS POSITION                         │
-├────────────────────────────────────────────────────────────────────────────┤
-│                                                                            │
-│  Position        θ          cos(θ/2)      f_eff (16mm nominal)             │
-│  ────────────────────────────────────────────────────────────              │
-│  Center (r=0)    0°         1.000         16.0mm                           │
-│  r=0.25          22.5°      0.981         15.7mm                           │
-│  r=0.50          45°        0.924         14.8mm                           │
-│  r=0.75          67.5°      0.831         13.3mm                           │
-│  Edge (r=1)      90°        0.707         11.3mm                           │
-│                                                                            │
-│                    Image Cross-Section                                     │
-│                                                                            │
-│        f_eff:   11.3   13.3   14.8   16.0   14.8   13.3   11.3             │
-│                  │      │      │      │      │      │      │               │
-│                  ▼      ▼      ▼      ▼      ▼      ▼      ▼               │
-│        ┌─────────────────────────────────────────────────────┐             │
-│        │  edge       mid              center                 │             │
-│        └─────────────────────────────────────────────────────┘             │
-│                                                                            │
-└────────────────────────────────────────────────────────────────────────────┘
-```
+
+**Figure 7. The implemented focal-scale profile**
+
+The code treats `f×cos(θ/2)` as an effective radial focal scale. With normalized radius q, it approximates `θ=q×π/2`. For q=0,0.25,0.5,0.75,1 and nominal 16 mm, values are 16.00,15.69,14.78,13.30,11.31 mm. Exact equisolid geometry with 180° coverage would instead give `θ=2×asin(q×sin(π/4))`; the code does not use this inverse mapping.
 
 ### 5.4 Implementation
 
 ```python
-def calculate_fisheye_effective_focal_length(
-    nominal_focal_length_mm: float,
-    normalized_radius: float,
-    projection_model: str = "EQUISOLID"
-) -> float:
-    """
-    Calculate position-dependent effective focal length for fisheye lens.
-    
-    Args:
-        nominal_focal_length_mm: Lens nominal focal length (mm)
-        normalized_radius: Position from center (0.0=center, 1.0=edge)
-        projection_model: Projection type ("EQUISOLID")
-    
-    Returns:
-        Effective focal length at specified position (mm)
-    """
-    r = np.clip(normalized_radius, 0.0, 1.0)
-    
-    if projection_model == "EQUISOLID":
-        # At r=1 (edge), θ=90° → θ/2=45°
-        theta_half = r * np.pi / 4.0
-        compression_factor = np.cos(theta_half)
-        return nominal_focal_length_mm * compression_factor
-    
-    return nominal_focal_length_mm
+import math
 
-
-def calculate_fisheye_edge_focal_length(
-    nominal_focal_length_mm: float,
-    projection_model: str = "EQUISOLID"
-) -> float:
-    """
-    Calculate effective focal length at image edge (worst case for NPF).
-    
-    For equisolid 180° diagonal:
-        Edge focal = nominal × cos(45°) ≈ 0.707 × nominal
-    
-    Examples:
-        8mm fisheye → 5.66mm effective at edge
-        16mm (35mm equiv.) → 11.3mm effective at edge
-    """
-    if projection_model == "EQUISOLID":
-        return nominal_focal_length_mm * np.cos(np.pi / 4.0)
-    
-    return nominal_focal_length_mm
+def effective_focal(nominal_mm, normalized_radius):
+    q = max(0.0, min(1.0, normalized_radius))
+    return nominal_mm * math.cos(q * math.pi / 4.0)
 ```
+
+This excerpt reproduces the supported EQUISOLID branch. The production helper returns nominal focal length for other model strings. The edge helper calls it at normalized radius 1.0. It does not warp any image.
 
 ### 5.5 Star Trail Length Ratio
 
-Stars at image edges produce **longer trails** due to lower effective magnification:
-
-$$\text{Trail Ratio}(r) = \frac{f_{nominal}}{f_{eff}(r)} = \frac{1}{\cos(\theta/2)}$$
-
-At the edge ($\theta = 90°$):
-
-$$\text{Trail Ratio}_{edge} = \frac{1}{\cos(45°)} = \sqrt{2} \approx 1.414$$
-
-```python
-def calculate_fisheye_trail_length_ratio(
-    normalized_radius: float,
-    projection_model: str = "EQUISOLID"
-) -> float:
-    """
-    Calculate star trail length ratio at position vs center.
-    
-    Returns:
-        Ratio of trail length at position vs center (≥1.0)
-    
-    Examples:
-        r=0.0 (center): ratio = 1.0
-        r=0.5 (mid):    ratio ≈ 1.1
-        r=1.0 (edge):   ratio ≈ 1.414
-    """
-    r = np.clip(normalized_radius, 0.0, 1.0)
-    
-    if projection_model == "EQUISOLID":
-        theta_half = r * np.pi / 4.0
-        compression_factor = np.cos(theta_half)
-        return 1.0 / compression_factor if compression_factor > 0 else 1.0
-    
-    return 1.0
+```text
+┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
+│ RADIAL MOTION                          │      │ TANGENTIAL MOTION                      │
+├────────────────────────────────────────┤      ├────────────────────────────────────────┤
+│ Center + ----> edge                    │      │          ^                             │
+│ dr/dtheta                              │      │          |  at fixed theta             │
+│ = f x cos(theta/2)                     │      │ r / sin(theta)                         │
+│ At 90 deg: 0.707 f                     │      │ = f / cos(theta/2)                     │
+│ Smaller radial scale                   │      │ At 90 deg: 1.414 f                     │
+└────────────────────────────────────────┘      └────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ IMPLEMENTED TRAIL PROXY MULTIPLIER                                                     │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ k(q) = 1 / cos(q x pi/4), edge k = 1.414                                               │
+│ This multiplier is applied without calculating a motion direction/Jacobian.            │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 8. Radial motion, tangential motion, and the stored multiplier**
+
+The stored code multiplier is
+
+$$
+k(q)=1/\cos(q\pi/4),
+$$
+
+reaching $\sqrt{2}$ at q=1. This must not be justified by saying that lower radial magnification physically creates longer radial trails. Radial pixel displacement for the same angular increment actually follows $dr/d\theta$ and decreases here. Tangential angular scale is $r/\sin\theta=f/\cos(\theta/2)$, so direction matters. The code does not calculate motion direction or a projection Jacobian.
 
 ### 5.6 NPF Metrics Integration
 
-When ``--fisheye`` is enabled, NPF calculations use edge (worst-case) values:
-
-```python
-def calculate_npf_metrics(
-    focal_length_mm: float,
-    aperture: float,
-    pixel_pitch_um: float,
-    exposure_time_sec: float,
-    image_shape: Tuple[int, int],
-    fisheye: bool = False,
-    fisheye_model: str = "EQUISOLID"
-) -> Dict:
-    """
-    Calculate comprehensive NPF metrics with optional fisheye correction.
-    """
-    metrics = {}
-    metrics['fisheye'] = fisheye
-    metrics['fisheye_model'] = fisheye_model if fisheye else None
-    
-    if fisheye:
-        # Use edge focal length for worst-case NPF
-        effective_fl = calculate_fisheye_edge_focal_length(
-            focal_length_mm, fisheye_model
-        )
-        trail_ratio = get_fisheye_max_trail_ratio(fisheye_model)
-        
-        metrics['nominal_focal_length'] = focal_length_mm
-        metrics['effective_focal_length'] = effective_fl
-        metrics['trail_length_ratio'] = trail_ratio
-    else:
-        effective_fl = focal_length_mm
-        trail_ratio = 1.0
-        metrics['effective_focal_length'] = focal_length_mm
-        metrics['trail_length_ratio'] = 1.0
-    
-    # NPF calculation with effective focal length
-    npf_time = calculate_npf_rule(effective_fl, aperture, pixel_pitch_um)
-    metrics['npf_recommended'] = npf_time
-    
-    # Star trail with ratio adjustment
-    base_trail = estimate_star_trail_length(...)
-    metrics['star_trail_px'] = base_trail * trail_ratio
-    
-    return metrics
+```text
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ FISHEYE NPF METRICS                                                                    │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Equivalent focal x 0.707 -> recommended time x 1.414                                   │
+│ Ordinary star_trail_px x 1.414 -> adjusted metric                                      │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ LINE-SCORE OPTIMIZER: focal + exposure + width available?                              │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ YES -> recompute ordinary 3 x star proxy -> x 0.6                                      │
+│        Does not use the fisheye-adjusted star_trail_px                                 │
+│ NO  -> if star_trail_px exists, use adjusted metric x 3 x 0.6                          │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+                                             │
+                                             ▼
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ FINAL FACTORS AND LIMITS                                                               │
+├────────────────────────────────────────────────────────────────────────────────────────┤
+│ Apply focal/exposure factors -> clip [30,200]                                          │
+│ The fisheye metric does not automatically reach every threshold branch                 │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+**Figure 9. Fisheye affects metrics and line-score branches differently**
+
+With `--fisheye`, `calculate_npf_metrics(exif_data, sensor_width_mm=None, pixel_pitch_um=None, fisheye=False, fisheye_model="EQUISOLID")` replaces equivalent focal length by 0.707×nominal for the NPF calculation and multiplies its ordinary star-trail proxy by 1.414. Thus recommended time increases by 1.414. Metric keys include `npf_recommended_sec`, `effective_focal_length`, and `trail_length_ratio`. The line-score optimizer’s full-metadata branch recomputes an ordinary trail proxy, so it does not use this adjusted star-trail metric.
 
 ### 5.7 Real-World Validation
 
-**Equipment**: OM-D E-M1 Mark II + M.ZUIKO 8mm F1.8 Fisheye PRO
-
-| Metric | Without ``--fisheye`` | With ``--fisheye`` |
-|--------|---------------------|------------------|
-| Focal length used | 16.0mm | 11.3mm (edge) |
-| NPF recommended | 10.9s | 15.4s |
-| Star trail estimate | ~1.4px | ~1.9px |
-| Trail ratio | 1.0× | 1.41× |
-
-**Detection Results**: 308 images → 2 candidates (both confirmed meteors)
-
-The fisheye correction provides more accurate NPF recommendations for the entire image, preventing potential missed detections at edges.
+For an illustrative 8 mm actual MFT lens with 16 mm equivalent, f/1.8, and explicit pitch 3.7 μm: the code gives `(63+111)/16=10.875 s`, or 15.380 s with the edge factor. Any star-trail proxy is multiplied by 1.414. This verifies the arithmetic, not field-wide accuracy. A count such as “308 files, two candidates” cannot establish recall without complete labels, settings, and provenance.
 
 ### 5.8 Display Output
 
-```
-============================================================
-Fisheye Correction
-============================================================
-  Projection model:   Equisolid Angle Projection
-  Nominal focal:      16.0mm (center)
-  Effective focal:    11.3mm (edge)
-  Trail length ratio: 1.41× (edge vs center)
-  NPF calculation:    Based on edge (worst case)
-============================================================
-```
-
----
+The fisheye display reports projection model, nominal/effective focal lengths, and trail multiplier. Interpret the labels as implemented estimates, including their assumptions. For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $r$ is a physical image radius and $\theta$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies an inverse-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
 
 ## 6. Projection Model Infrastructure
 
 ### 6.1 Extensible Design
 
-The implementation prepares for future projection model support:
-
-```python
-FISHEYE_PROJECTION_MODELS = {
-    "EQUISOLID": {
-        "name": "Equisolid Angle Projection",
-        "description": "Equal-area projection (r = 2f × sin(θ/2))",
-        "formula": "r = 2f × sin(θ/2)",
-        "edge_factor": 0.707,  # cos(45°)
-    },
-    # Future implementations:
-    # "EQUIDISTANT": {
-    #     "name": "Equidistant Projection",
-    #     "formula": "r = f × θ",
-    #     "edge_factor": 0.637,  # 2/π
-    # },
-    # "STEREOGRAPHIC": {
-    #     "name": "Stereographic Projection",
-    #     "formula": "r = 2f × tan(θ/2)",
-    #     "edge_factor": 0.5,
-    # },
-}
-
-DEFAULT_FISHEYE_MODEL = "EQUISOLID"
-```
+The model table and helper signatures allow future extensions, but only EQUISOLID is currently implemented. Unsupported model strings fall back to nominal focal length or multiplier 1.0; they are not implemented calibrated alternatives.
 
 ### 6.2 Projection Comparison
 
-| Projection | Formula | Edge Factor | Typical Use Case |
-|------------|---------|-------------|------------------|
-| Equisolid | $r = 2f \sin(\theta/2)$ | 0.707 | Most fisheye lenses |
-| Equidistant | $r = f \theta$ | 0.637 | Scientific/mapping |
-| Stereographic | $r = 2f \tan(\theta/2)$ | 0.5 | Low distortion preference |
+| Projection | Radius | Radial scale at θ=90° / f |
+| --- | --- | --- |
+| Equisolid | $2f\sin(\theta/2)$ | 0.707 |
+| Equidistant | $f\theta$ | 1.0 |
+| Stereographic | $2f\tan(\theta/2)$ | 2.0 |
+
+The latter two rows describe ideal projection formulas, not supported modes. Radius-based edge ratios and radial derivatives are different quantities and must not be substituted for one another.
 
 ### 6.3 Future Enhancement Path
 
-1. **Auto-detection**: Analyze lens EXIF for projection type
-2. **Custom profiles**: User-defined lens characteristics
-3. **Per-region optimization**: Different thresholds for center vs edge
-
----
+Lens profiles, actual field coverage, calibrated radial/tangential motion, and region-specific parameter estimates would improve the model. Lens EXIF alone may not uniquely identify projection or calibration.
 
 ## 7. CLI Integration
 
 ### 7.1 New Options
 
-| Option | Description |
-|--------|-------------|
-| ``--sensor-type TYPE`` | Select sensor preset |
-| ``--list-sensor-types`` | Display available presets |
-| ``--fisheye`` | Enable fisheye correction |
+`--sensor-type TYPE` selects a preset; `--list-sensor-types` lists them; `--fisheye` enables the supported estimate adjustment; `--show-npf` reports metrics and exits. `--focal-length` is explicitly a35 mm-equivalent value.
 
 ### 7.2 Usage Examples
 
 ```bash
-# Basic usage with sensor preset
-python detect_meteors_cli.py --auto-params --sensor-type MFT
-
-# Medium format camera
 python detect_meteors_cli.py --auto-params --sensor-type MF44X33
-
-# Fisheye lens on MFT
-python detect_meteors_cli.py --auto-params \
-  --sensor-type MFT \
-  --focal-length 16 \
-  --fisheye
-
-# NPF analysis with fisheye
-python detect_meteors_cli.py --show-npf \
-  --sensor-type MFT \
-  --focal-length 16 \
-  --fisheye
-
-# Override preset value for specific camera model
-python detect_meteors_cli.py --auto-params \
-  --sensor-type MFT \
-  --pixel-pitch 2.9  # OM-1 specific
+python detect_meteors_cli.py --auto-params --sensor-type MFT --focal-length 16 --fisheye
+python detect_meteors_cli.py --show-npf --sensor-type MFT --focal-length 16 --fisheye
+python detect_meteors_cli.py --auto-params --sensor-type MFT --pixel-pitch 3.3
 ```
+
+16 mm equivalent corresponds to 8 mm actual at crop factor 2. The 3.3 μm override is an illustrative custom value, not a claim about an OM-1 specification. Input files still need the required aperture/exposure metadata for NPF processing.
 
 ### 7.3 Shell Completion
 
-Both bash and zsh completion scripts support all new options:
-
-```bash
-# Bash completion
-python detect_meteors_cli.py --sensor-type <TAB>
-# Shows: 1INCH MFT APS-C APS-C_CANON APS-H FF MF44X33 MF54X40
-
-python detect_meteors_cli.py --<TAB>
-# Includes: --fisheye --sensor-type --list-sensor-types
-```
-
----
+Repository bash and zsh completion scripts list sensor types and these options. Use the scripts corresponding to the checkout; completion suggestions do not replace validation by the CLI.
 
 ## 8. Test Coverage
 
 ### 8.1 New Test Files
 
-| File | Tests | Coverage Area |
-|------|-------|---------------|
-| ``test_sensor_presets_v1x.py`` | 42 | Preset values, application, legacy compatibility |
-| ``test_sensor_validation_v1x.py`` | 23 | Override validation, threshold calculations |
-| ``test_fisheye_v1x.py`` | 27 | Focal length, trail ratio, NPF integration |
+- `tests/test_sensor_presets_v1x.py`: lookup, application, legacy dictionaries.
+- `tests/test_sensor_validation_v1x.py`: deviations and boundaries.
+- `tests/test_fisheye_v1x.py`: focal factors, multipliers, NPF integration.
+- `tests/test_sensor_npf_integration_v1x.py`: combined parameter behavior.
 
 ### 8.2 Test Categories
 
-**Sensor Presets (42 tests):**
-- Preset structure validation
-- Value range verification
-- Case-insensitive lookup
-- Alias resolution
-- Override priority
-- Legacy compatibility (``CROP_FACTORS``, ``DEFAULT_SENSOR_WIDTHS``)
-
-**Sensor Validation (23 tests):**
-- Warning threshold calculations
-- Boundary condition testing
-- Real-world scenario validation
-- Edge cases (None values, zero values)
-
-**Fisheye Correction (27 tests):**
-- Effective focal length at various radii
-- Edge focal length calculation
-- Trail length ratio progression
-- Max trail ratio verification
-- NPF metrics integration
-- Compliance evaluation with fisheye
+Tests check stored values, normalization, overrides, warning thresholds, numerical helper outputs, and integration. Passing them confirms expected code behavior; it does not validate the optics against measured star trajectories.
 
 ### 8.3 Total Test Count
 
-228 tests (previously 136 in v1.4)
-
----
+Test counts change as the repository evolves. Use the runner’s collected count for the checked-out version instead of an undated historical total. The relevant source files above define the scope.
 
 ## 9. Backward Compatibility
 
 ### 9.1 API Compatibility
 
-All v1.5 changes are **fully backward compatible**:
-
-| Feature | v1.4 Command | v1.5 Status |
-|---------|--------------|-------------|
-| Manual sensor width | ``--sensor-width 17.3`` | ✅ Works unchanged |
-| Manual pixel pitch | ``--pixel-pitch 3.3`` | ✅ Works unchanged |
-| Focal factor | ``--focal-factor MFT`` | ✅ Works unchanged |
-| Auto params | ``--auto-params`` | ✅ Works unchanged |
+Manual `--sensor-width`, `--pixel-pitch`, and `--focal-factor` options remain available alongside `--sensor-type`. The presence of these options does not imply that every historical Python plugin API remains unchanged.
 
 ### 9.2 Legacy Dictionary Compatibility
 
-```python
-# Auto-generated from SENSOR_PRESETS for backward compatibility
-CROP_FACTORS = {
-    "MFT": 2.0,
-    "APS-C": 1.5,
-    "FF": 1.0,
-    # ... etc
-}
-
-DEFAULT_SENSOR_WIDTHS = {
-    "MFT": 17.3,
-    "APS-C": 23.5,
-    "FF": 36.0,
-    # ... etc
-}
-```
+`CROP_FACTORS` and `DEFAULT_SENSOR_WIDTHS` are generated from the stored preset keys. Their key conventions follow `SENSOR_PRESETS`, including underscore aliases.
 
 ### 9.3 Migration Path
 
-**Optional upgrade (recommended):**
-
 ```bash
-# v1.4 style (still works)
 python detect_meteors_cli.py --auto-params --sensor-width 17.3 --focal-factor MFT
-
-# v1.5 style (simpler, recommended)
 python detect_meteors_cli.py --auto-params --sensor-type MFT
 ```
 
----
+These commands are not guaranteed numerically equivalent: the second also supplies pitch 3.7 μm, while the first can compute pitch from resolution or use a fallback. Compare resolved parameters when migrating.
 
 ## 10. Summary
 
-Version 1.5 introduced four major enhancements:
-
-1. **Sensor Type Presets**: Unified camera configuration through single ``--sensor-type`` parameter, eliminating error-prone multi-parameter specification
-
-2. **Medium Format Support**: Extended support to professional medium format cameras with crop factors < 1.0 (MF44X33, MF54X40)
-
-3. **Sensor Override Validation**: Automatic detection of potential misconfiguration with threshold-based warnings (±30% for sensor width, ±50% for pixel pitch)
-
-4. **Fisheye Lens Correction**: Position-dependent focal length compensation using equisolid angle projection, ensuring accurate NPF calculations across the entire image including edges
-
-These enhancements significantly improve usability while extending support to specialized professional equipment.
-
----
+Presets group representative sensor values, medium-format factors support wider formats, and deviation warnings help spot large mismatches. Fisheye estimates adjust scalar recommendations but are neither image rectification nor a validated field-wide optical model.
 
 ## References
 
 ### Fisheye Optics
 
-1. Kannala, J. & Brandt, S. S. (2006). "A Generic Camera Model and Calibration Method for Conventional, Wide-Angle, and Fish-Eye Lenses." *IEEE Transactions on Pattern Analysis and Machine Intelligence*, 28(8), 1335-1340.
-
-2. Hughes, C. et al. (2010). "Equidistant Fish-Eye Calibration and Rectification by Vanishing Point Extraction." *IEEE Transactions on Pattern Analysis and Machine Intelligence*, 32(12), 2289-2296.
+- Kannala & Brandt (2006), “A Generic Camera Model and Calibration Method for Conventional, Wide-Angle, and Fish-Eye Lenses,” [DOI](https://doi.org/10.1109/TPAMI.2006.153).
+- [ASPRS 2006: Precise Calibration of Fisheye Lens Camera System](https://www.asprs.org/a/publications/proceedings/reno2006/0072.pdf).
 
 ### Equisolid Angle Projection
 
-3. Equisolid Angle Projection Formula: $r = 2f \cdot \sin(\theta/2)$
-   - Equal-area property preserves relative brightness
-   - Most common projection for consumer fisheye lenses
+The projection and its radial derivative are given in section 5.2; the distinction between radial and tangential scales is explained in section 5.5.
 
 ### Medium Format Photography
 
-4. Phase One Technical Notes on Crop Factors
-5. Hasselblad Sensor Specifications
-6. Fujifilm GFX System Technical Documentation
+The preset table is implementation data, not a substitute for a manufacturer’s model-specific sensor specifications. Source: [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/schema.py).
 
 ### Related Documents
 
-- [[Technical Processing Overview|Technical Processing Overview]] — Complete algorithm documentation
-- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]] — Auto-parameter estimation methodology
-- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] — NPF Rule and EXIF metadata integration
+- [[Technical Processing Overview|Technical Processing Overview]]
+- [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
+- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 
----
+- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/utils.py)
 
 ## Document Version
 
-| Field | Value |
-|-------|-------|
-| Document Version | 3.0 |
-| Last Updated | 2025-12-29 |
-| Software Version | 1.6.6 |
-| Predecessor | [[Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] |
-| Successor | [[Technical Processing Overview Plugin System Architecture]] |
+Reviewed edition:2026-10-06, software 1.6.10.
+
+Predecessor: [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+
+Successor: [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
+
+---
+
+Last reviewed: 2026-10-06 · Software version: 1.6.10
