@@ -4,6 +4,8 @@
 
 
 
+Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
+
 ## Auto-Parameter Estimation Extensions
 
 ### Abstract
@@ -18,36 +20,15 @@ Manual tuning can require repeated runs. Image-based estimates give a reproducib
 
 ### 1.2 Estimation Strategy
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ INITIAL SAMPLES                                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Analysis images + selected sky ROI                                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-              ┌──────────────────────────────┴──────────────────────────────┐
-              ▼                              ▼                              ▼
-┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
-│ NOISE                    │   │ BRIGHT CONTOURS          │   │ GEOMETRY                 │
-├──────────────────────────┤   ├──────────────────────────┤   ├──────────────────────────┤
-│ Up to 5 files            │   │ Up to 3 files            │   │ Binned width/height      │
-│ Adjacent differences     │   │ ROI brightness P98       │   │ Diagonal x 0.025         │
-│ min(P98,mean+1.5*SD,     │   │ Areas in [2,100]         │   │ Optional f / 50          │
-│     3 x median)          │   │ 2 x area P75             │   │ clip to [40,150]         │
-│ SD = std. deviation      │   │ floor 10, clip [8,50]    │   │                          │
-│ clip to [3,18]           │   │                          │   │                          │
-└──────────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
-              │                              │                              │
-              └──────────────────────────────┬──────────────────────────────┘
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STARTING PARAMETERS                                                                    │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ diff_threshold              min_area               min_line_score                      │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 1. Three image-based estimators](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-15.png)
 
 **Figure 1. Three image-based estimators**
+
+**1 — Noise.** Use up to 5 files and adjacent differences. Take the minimum of P98, mean + 1.5×SD, and 3×median, then clip to [3,18] for `diff_threshold`.
+
+**2 — Bright contours.** Use up to 3 files and ROI brightness P98; select areas [2,100], double their area P75, apply the floor 10 and clip [8,50] for `min_area`.
+
+**3 — Geometry.** Binned-image diagonal ×0.025, optionally scaled by f/50, is clipped to [40,150] for `min_line_score`. These independent estimators produce starting parameters.
 
 **Diagram notes.** Three complementary estimators. Difference estimation uses up to five initial files, with at least two successfully loaded. It selects the minimum of integer P98, mean+1.5σ, and 3×median, clamped to [3, 18]. Too few valid samples return the default threshold 8.
 
@@ -63,39 +44,17 @@ Lower thresholds favor sensitivity but may increase false positives. Percentiles
 
 ### 2.2 Algorithm Overview
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 1. Load samples                                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Up to 3 files; failed loads skipped                                                    │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 2. Bright foreground within ROI                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ ROI pixels >= 100? -> brightness threshold = P98                                       │
-│ Threshold image -> uint8 mask AND ROI -> external contours                             │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 3. Select reference sizes                                                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Keep 2 <= contourArea <= 100 (pixels^2)                                                │
-│ Retained contours >= 10? NO -> return default 10                                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 4. Calculate area threshold                                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ YES -> twice the 75th percentile of retained contour areas                             │
-│ max(int(2 x P75), 10) -> clip [8,50] -> min_area                                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 2. Bright-contour area estimation](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-16.png)
 
 **Figure 2. Bright-contour area estimation**
+
+**1 — Samples.** Load up to 3 files and skip failed loads.
+
+**2 — Foreground.** With at least 100 ROI pixels, use brightness P98, threshold to a `uint8` mask, AND with ROI and find external contours.
+
+**3 — Reference set.** Keep `2 <= contourArea <= 100` pixels². Fewer than 10 retained contours return the default 10.
+
+**4 — Estimate.** Otherwise compute `max(int(2 × P75), 10)`, clip to [8,50], and use it as `min_area`.
 
 Load up to three files → determine ROI brightness P98 → threshold the full image and apply ROI → extract external contours → retain areas in [2, 100] → require at least ten retained contours → compute twice P75 → enforce default floor 10 → clamp to [8, 50].
 
@@ -138,20 +97,15 @@ The ROI’s 98 th brightness percentile selects a bright tail of the sampled ima
 
 #### 2.4.2 Size Filtering (2-100 pixels²)
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ CONTOUR AREA (binned-image pixels^2)                                                   │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Area < 2             -> omit tiny contours                                             │
-│ 2 <= area <= 100     -> retain for size statistics                                     │
-│ Area > 100           -> omit large contours                                            │
-│                                                                                        │
-│ Retained contours can still include artifacts.                                         │
-│ Contour polygon area is not the foreground-pixel count.                                │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 3. Size filtering is a reference selection, not star identification](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-17.png)
 
 **Figure 3. Size filtering is a reference selection, not star identification**
+
+**1 — Tiny contours.** Omit areas below 2 binned-image pixels².
+
+**2 — Reference contours.** Retain areas from 2 through 100 pixels² for size statistics; artifacts can remain.
+
+**3 — Large contours.** Omit areas above 100 pixels². This is reference selection, not star identification. Polygon contour area is not the foreground-pixel count.
 
 Contours below 2 or above 100 pixels² are omitted from size statistics. This suppresses tiny and large structures; it does not prove that the remaining objects are stars. A contour area is not interchangeable with a count of bright pixels.
 
@@ -165,30 +119,15 @@ P75 represents the larger portion of selected contours; twice that value sets a 
 
 ### 2.5 Statistical Validation
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Illustrative sampled distribution                                                      │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Suppose at least 10 accepted contours; area P75 = 5 pixels^2                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Compute                                                                                │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ int(2 x 5) = 10 -> max(10, default 10) = 10                                            │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Range guard                                                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ clip(10, 8, 50) = 10                                                                   │
-│ P75 below 5 still yields at least 10 with the default floor                            │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 4. Area arithmetic: illustrative P75, not an accuracy benchmark](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-18.png)
 
 **Figure 4. Area arithmetic: illustrative P75, not an accuracy benchmark**
+
+**1 — Illustration.** Assume at least 10 accepted contours with area P75 = 5 pixels²; this is not measured benchmark data.
+
+**2 — Arithmetic.** `int(2 × 5) = 10`, then `max(10, default 10) = 10`.
+
+**3 — Range guard.** `clip(10, 8, 50) = 10`; with the default floor, P75 below 5 still produces at least 10.
 
 For an illustrative P75 area of 5 pixels², twice P75 is 10, the default floor remains 10, and clamping leaves 10. Smaller P75 values still produce at least 10 with the current default. This arithmetic example is not a labeled-data accuracy evaluation. Historical counts of sampled stars and “2/2” detections require traceable data and settings before they can support a validation claim.
 
@@ -200,39 +139,17 @@ The line-score threshold limits acceptance based on summed Hough segment lengths
 
 ### 3.2 Algorithm Overview
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ BINNED IMAGE GEOMETRY                                                                  │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ W = 2620 px, H = 1956 px                                                               │
-│ Diagonal D = sqrt(W^2 + H^2) = 3269.61 px                                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ BASE SCALE                                                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ B = D x 0.025 = 81.74                                                                  │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ OPTIONAL FOCAL SCALE                                                                   │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ No focal value: k = 1                                                                  │
-│ Supplied equivalent focal f: k = f / 50                                                │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ FINAL THRESHOLD                                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ min_line_score = clip(B x k, 40, 150)                                                  │
-│ 24 mm: 81.74 x 0.48 = 39.24 -> 40.0                                                    │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 5. Image geometry to line-score threshold](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-19.png)
 
 **Figure 5. Image geometry to line-score threshold**
+
+**1 — Geometry.** Binned W=2620 px and H=1956 px give `D = sqrt(W² + H²) = 3269.61 px`.
+
+**2 — Base.** `B = 0.025D = 81.74`.
+
+**3 — Focal scale.** Without a focal value, k=1; with supplied equivalent focal length f, k=f/50.
+
+**4 — Threshold.** `min_line_score = clip(Bk, 40, 150)`. For 24 mm, `81.74 × 0.48 = 39.24`, yielding 40.0.
 
 $$
 D=\sqrt{W^2+H^2},\quad B=0.025D,\quad S_{min}=\mathrm{clip}(Bk,40,150),
@@ -272,28 +189,13 @@ The source records a reduction from 4% to 2.5% based on detection feedback. For 
 
 #### 3.4.3 Focal Length Physics
 
-```text
-┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
-│ WIDE ANGLE: 14 mm                      │      │ LONGER FOCAL: 50 mm                    │
-├────────────────────────────────────────┤      ├────────────────────────────────────────┤
-│ 36 mm-wide sensor                      │      │ Same sensor/resolution                 │
-│ FOV about 104 degrees                  │      │ FOV about 40 degrees                   │
-│                                        │      │                                        │
-│ +-------------------+                  │      │ +-------------------+                  │
-│ |    --             |                  │      │ |    --------       |                  │
-│ |                   |                  │      │ |                   |                  │
-│ +-------------------+                  │      │ +-------------------+                  │
-│ Shorter central                        │      │ Longer central                         │
-│ pixel displacement                     │      │ pixel displacement                     │
-└────────────────────────────────────────┘      └────────────────────────────────────────┘
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ SAME ANGULAR MOTION, CENTRAL FIELD                                                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Schematic, not a predicted meteor length. Fisheye uses another mapping.                │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 6. The same angular motion at different focal lengths](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-20.png)
 
 **Figure 6. The same angular motion at different focal lengths**
+
+**1 — Wide angle.** A 14 mm lens on a 36 mm-wide sensor has FOV about 104° and a shorter central pixel displacement.
+
+**2 — Longer focal length.** At 50 mm on the same sensor and resolution, FOV is about 40° and the same central angular motion produces a longer pixel displacement. This is a schematic comparison, not a meteor-length prediction; fisheye uses a different mapping.
 
 For a rectilinear lens, horizontal FOV is
 
@@ -334,21 +236,13 @@ The second command supplies 24 mm equivalent focal length. When an NPF recommend
 
 ### 4.2 Parameter Interaction
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ --focal-length (35mm-equivalent mm)                                                    │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ EMPIRICAL PATH                      NPF / METADATA PATH                                │
-│ diff_threshold: sample differences   ISO + exposure + overshoot                        │
-│ min_area: sampled contour sizes      trail + focal + overshoot                         │
-│ min_line_score: diagonal x f/50       trail proxy + focal + exposure                   │
-│                                                                                        │
-│ Only line score changes directly with f in the empirical path.                         │
-│ In the NPF path, focal length can affect all three estimates.                          │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 7. Where focal length affects parameter estimates](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-21.png)
 
 **Figure 7. Where focal length affects parameter estimates**
+
+**1 — Empirical path.** `--focal-length` is in 35mm-equivalent mm. Only line score changes directly with f through diagonal×f/50; difference threshold and minimum area come from sampled images.
+
+**2 — NPF/metadata path.** Focal length can affect all three estimates through ISO/exposure/overshoot, trail/focal/overshoot, and trail/focal/exposure heuristics.
 
 Within the empirical fallback, focal length directly changes only `min_line_score`; `diff_threshold` uses sampled differences and `min_area` uses sampled bright contours. In the NPF branch, focal length can affect all three settings. The two branches should not be conflated.
 
@@ -368,40 +262,17 @@ Metadata makes the optical setup explicit and permits exposure/trail heuristics.
 
 ### 5.3 Implementation Status
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ v1.3: IMAGE-BASED ESTIMATION                                                           │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Sample differences -> threshold                                                        │
-│ Bright-contour sizes -> area                                                           │
-│ Binned geometry + manual focal value -> line score                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ v1.4: METADATA-BASED HEURISTICS                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ EXIF + NPF recommendation + star-trail proxy                                           │
-│ ISO / exposure / focal / overshoot adjustments                                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ v1.5: SENSOR AND OPTICS SETUP                                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Presets + override warnings + fisheye scalar estimates                                 │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ CURRENT BEHAVIOR                                                                       │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ No NPF recommendation? -> retain image-based fallback                                  │
-│ Estimates remain starting settings that need image review                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 8. Estimation evolution and the fallback that remains](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-22.png)
 
 **Figure 8. Estimation evolution and the fallback that remains**
+
+**1 — v1.3.** Sample differences, bright-contour sizes and binned geometry plus manual focal value supply image-based estimates.
+
+**2 — v1.4.** EXIF, NPF recommendations and a star-trail proxy introduce ISO/exposure/focal/overshoot heuristics.
+
+**3 — v1.5.** Sensor presets, override warnings and fisheye scalar estimates extend setup.
+
+**4 — Current behavior.** Without an NPF recommendation, retain the image-based fallback. Estimated settings remain starting values requiring image review.
 
 v1.4 added EXIF extraction, NPF assessment, star-trail estimates, and metadata-based threshold heuristics. v1.5 added sensor presets and fisheye estimate adjustments. The empirical estimators remain available as fallback. See [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] and [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]].
 

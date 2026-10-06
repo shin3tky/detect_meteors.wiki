@@ -4,6 +4,8 @@
 
 Reviewed against v1.6.10 (source: `7625b0a`). Version numbers attached to features describe their introduction, not the current API contract.
 
+Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
+
 ## NPF Rule-based Scientific Optimization
 
 ### Abstract
@@ -22,43 +24,17 @@ Frédéric Michaud’s NPF rule estimates exposure duration for limiting visible
 
 ### 1.3 System Architecture
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ RAW metadata + supplied sensor/lens values                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Equivalent focal length f, aperture N, exposure t                                      │
-│ Pixel pitch p: supplied / width-resolution / default                                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ TWO CALCULATIONS FROM THE SAME SETUP                                                   │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ NPF: (35N + 30p) / f -> exposure recommendation                                        │
-│      t / recommendation -> overshoot                                                   │
-│ Star proxy: rotation x exposure x metadata pixels per degree                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ HEURISTIC PARAMETER SELECTION                                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ diff_threshold: base 5 + ISO/exposure/overshoot -> [3, 25]                             │
-│ min_area: trail proxy + focal/overshoot -> [3, 50]                                     │
-│ min_line_score: 3 x trail proxy x 0.6 + factors -> [30, 200]                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ INTERPRETATION                                                                         │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ 3 x is a tuning proxy, not a measured speed ratio                                      │
-│ Code uses equivalent focal length; usual NPF uses actual focal                         │
-│ Keep explicit CLI threshold tokens; otherwise allow estimation                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 1. NPF-informed setup and threshold heuristics](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-02.png)
 
 **Figure 1. NPF-informed setup and threshold heuristics**
+
+**1 — Inputs.** Resolve equivalent focal length, aperture, exposure and pixel pitch from metadata, supplied values, width/resolution or defaults.
+
+**2 — Parallel calculations.** NPF supplies `(35N + 30p) / f` and an exposure overshoot ratio. A separate rotation/exposure/angular-scale calculation supplies the star-trail proxy.
+
+**3 — Heuristics.** `diff_threshold`: base 5 plus ISO/exposure/overshoot factors, clipped to [3,25]. `min_area`: trail/focal/overshoot factors, clipped to [3,50]. `min_line_score`: `3 × trail_proxy × 0.6` plus factors, clipped to [30,200].
+
+**4 — Interpretation.** The multiplier 3 is a tuning proxy, not a measured speed ratio. The code uses equivalent focal length; the usual simplified NPF convention uses actual focal length. Preserve explicit CLI threshold tokens and review estimated starting settings.
 
 **Diagram notes.** Metadata-based parameter setup. Star-trail estimation is computed from focal length, exposure, and resolution; it is not derived from NPF compliance alone.
 
@@ -82,49 +58,17 @@ Frédéric Michaud’s NPF rule estimates exposure duration for limiting visible
 
 ### 2.3 Multi-Strategy Extraction
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ START: missing fields are None                                                         │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Pillow unavailable? -> return missing fields                                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 1. Embedded JPEG thumbnail                                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ rawpy.extract_thumb -> Pillow -> EXIF                                                  │
-│ Retain values successfully extracted                                                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 2. Conditional direct read                                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Actual focal_length still missing?                                                     │
-│   YES -> Pillow opens RAW and reads EXIF                                               │
-│   NO  -> skip this strategy                                                            │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 3. Conditional dimension read                                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ image_width or image_height still missing?                                             │
-│   YES -> rawpy raw_width / raw_height                                                  │
-│   NO  -> retain existing dimensions                                                    │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ PARTIAL METADATA                                                                       │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Missing ISO / aperture / exposure remain None                                          │
-│ No invented shooting defaults; dimensions may be thumbnail size                        │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 2. EXIF strategy chain: conditional fallbacks](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-32.png)
 
 **Figure 2. EXIF strategy chain: conditional fallbacks**
+
+**1 — Missing fields.** Start with `None`; if Pillow is unavailable, return missing fields.
+
+**2 — Thumbnail.** `rawpy.extract_thumb` and Pillow read embedded JPEG EXIF and retain successfully extracted values.
+
+**3 — Conditional direct read.** Open RAW with Pillow only when actual `focal_length` is still missing; otherwise skip this strategy.
+
+**4 — Dimensions.** Read rawpy `raw_width`/`raw_height` only if image dimensions remain missing. Missing ISO/aperture/exposure stay `None`; retained dimensions can be thumbnail-sized. No shooting defaults are invented.
 
 1. Read EXIF from an embedded JPEG thumbnail if Pillow is available.
 2. Try `PIL.Image.open()` on the RAW file if actual focal length is still missing.
@@ -189,41 +133,17 @@ The implementation approximates the sidereal rate as 15°/hour, or 0.0041667°/s
 
 ### 4.2 Trail Length Calculation
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ ANGULAR MOTION DURING EXPOSURE                                                         │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Stellar rate = 15 / 3600 degrees per second                                            │
-│ Motion = rate x exposure seconds x cos(declination)                                    │
-│        * ----> *  (schematic stellar displacement)                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ WHOLE-FIELD ANGULAR SCALE                                                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ FOV = degrees(2 x atan(36 / (2 x equivalent focal)))                                   │
-│ pixels_per_degree = metadata image width / FOV                                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ TRAIL PROXY                                                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ angular motion x pixels_per_degree -> metadata pixels                                  │
-│ 24 mm equiv, 5 s, width 5240 -> about 1.4804 px                                        │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ RESOLUTION DISTINCTION                                                                 │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ If metadata width is full resolution: binned displacement ~0.7402 px                   │
-│ NPF threshold code still receives the original metadata-width proxy                    │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 3. Rotation to a metadata-resolution trail proxy](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-33.png)
 
 **Figure 3. Rotation to a metadata-resolution trail proxy**
+
+**1 — Rotation.** Angular motion is `(15/3600 degrees/s) × exposure × cos(declination)`.
+
+**2 — Scale.** `FOV = degrees(2 atan(36 / (2 × equivalent_focal)))`; pixels/degree uses metadata image width divided by FOV.
+
+**3 — Proxy.** Multiply motion by pixels/degree. At 24 mm equivalent, 5 s and width 5240, the proxy is about 1.4804 px.
+
+**4 — Resolution.** If that width is full resolution, binned displacement is about 0.7402 px. NPF threshold code still receives the original metadata-width proxy.
 
 $$
 FOV=\frac{180}{\pi}\,2\arctan\frac{36}{2 f_{35}},\qquad L_star=\frac{15}{3600}t\cos\delta\,\frac{W}{FOV}.

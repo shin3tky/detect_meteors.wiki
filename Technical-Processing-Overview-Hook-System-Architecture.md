@@ -4,6 +4,8 @@
 
 
 
+Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
+
 ## Detector Contract Evolution for Extensibility and ML Readiness
 
 ### Abstract
@@ -50,30 +52,15 @@ Dataclasses offer standard-library field declarations, generated initializers, d
 
 ### 2.3 Why ImageLike Union Type
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ FORMAT ROUND-TRIP TO AVOID                                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Tensor loader -> NumPy conversion -> tensor inference -> NumPy result                  │
-│ Unnecessary conversions may copy data or move it between devices                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ ImageLike WITH A COMPATIBLE LOADER / DETECTOR PAIR                                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Tensor loader ------------------------> Tensor detector                                │
-│                          direct compatible image representation                        │
-│                                                                                        │
-│ OpenCV detector -> ensure_numpy(): tensor.detach().cpu().numpy()                       │
-│ PIL image ------> ensure_numpy(): np.array(image)                                      │
-│ NumPy array ----> ensure_numpy(): unchanged                                            │
-│                                                                                        │
-│ Shape, dtype, channel order and device still need an agreed contract.                  │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 1. Image types can travel directly between compatible plugins](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-23.png)
 
 **Figure 1. Image types can travel directly between compatible plugins**
+
+**1 — Round-trip.** Tensor→NumPy→tensor→NumPy may copy data or move it between devices unnecessarily.
+
+**2 — Compatible pair.** `ImageLike` allows compatible tensor loaders and detectors to exchange the representation directly; shape, dtype, channel order and device still need agreement.
+
+**3 — NumPy bridge.** The OpenCV detector uses `ensure_numpy()`: tensors call `detach().cpu().numpy()`, PIL images call `np.array(image)`, and NumPy arrays remain unchanged.
 
 `ImageLike` names NumPy arrays, optional PyTorch tensors, and PIL images. It permits a compatible loader/detector pair to exchange tensors directly; it does not guarantee zero copies or automatic GPU support. The default detector still converts to NumPy and uses OpenCV. Dtype, shape, channel order, range, and device remain part of the plugin contract.
 
@@ -83,26 +70,15 @@ Contracts carry `schema_version`, currently 1. Normalizers return current-versio
 
 ### 2.5 metrics vs extras: Separation of Concerns
 
-```text
-┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
-│ metrics                                │      │ extras                                 │
-├────────────────────────────────────────┤      ├────────────────────────────────────────┤
-│ duration_ms: 12.5                      │      │ model feature maps                     │
-│ num_contours: 3                        │      │ detector-specific confidence           │
-│ mask_area: 240                         │      │ aircraft annotations                   │
-│                                        │      │                                        │
-│ Compare only when definitions          │      │ Arbitrary plugin data                  │
-│ and units agree                        │      │ No universal comparability             │
-└────────────────────────────────────────┘      └────────────────────────────────────────┘
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ HOUGH METRIC NAME VERSUS MEANING                                                       │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ hough_votes = number of returned segments, not accumulator votes                       │
-│ Hough score = total segment length, not calibrated confidence.                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 2. Diagnostics and plugin-specific annotations](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-24.png)
 
 **Figure 2. Diagnostics and plugin-specific annotations**
+
+**1 — Metrics.** Examples are `duration_ms: 12.5`, `num_contours: 3` and `mask_area: 240`; compare only when definitions and units agree.
+
+**2 — Extras.** Feature maps, detector-specific confidence and aircraft annotations are arbitrary plugin data without universal comparability.
+
+**3 — Hough semantics.** `hough_votes` counts returned segments, not accumulator votes. Hough score is their total length, not calibrated confidence.
 
 `metrics` holds diagnostics with agreed meanings, such as duration in milliseconds, contour count, and mask area. `extras` holds plugin-specific features and hook annotations. Meaningful cross-detector comparison still requires matching units and definitions. The Hough metric `hough_votes` is the number of returned segments, not accumulator votes; its historical key name must not be mistaken for its meaning.
 
@@ -151,26 +127,13 @@ runtime_params = {
 
 ### 4.1 Detector Implementation
 
-```text
-┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
-│ v1.5.x CALL SHAPE                      │      │ CURRENT CONTRACT                       │
-├────────────────────────────────────────┤      ├────────────────────────────────────────┤
-│ detect(current, previous,              │      │ detect(DetectionContext)               │
-│        roi, params)                    │      │ Images + ROI + runtime params          │
-│ Four positional inputs                 │      │ + metadata + schema version            │
-│                                        │      │                                        │
-│ Tuple return:                          │      │ DetectionResult:                       │
-│ flag, score, lines,                    │      │ named fields + metrics                 │
-│ aspect, debug                          │      │ + extras + schema version              │
-└────────────────────────────────────────┘      └────────────────────────────────────────┘
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ THE CONTRACT CHANGE IS EXPLICIT                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Old detector implementations need updating or an explicit adapter.                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 3. Positional calls become a named context and result](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-25.png)
 
 **Figure 3. Positional calls become a named context and result**
+
+**1 — v1.5.x shape.** `detect(current, previous, roi, params)` takes four positional inputs and returns `(flag, score, lines, aspect, debug)`.
+
+**2 — Current contract.** `detect(DetectionContext)` carries images, ROI, runtime params, metadata and schema version. `DetectionResult` returns named fields, metrics, extras and schema version. Old implementations require updating or an explicit adapter.
 
 Old callers passed four positional inputs and unpacked a tuple. Current implementations accept `DetectionContext`, split runtime settings, convert images as needed, and return `DetectionResult`. This enables optional metadata and diagnostics without expanding the method signature. See the complete example in section 7.
 
@@ -204,41 +167,15 @@ Use NumPy for OpenCV, tensors for a compatible tensor-based detector, and PIL wh
 
 ### 6.1 Migration Path
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 1. OLD-SHAPED CALL TO A NEW-CONTRACT DETECTOR                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ detect_legacy(current, previous, mask, params)                                         │
-│ -> build DetectionContext -> detect(context) -> DetectionResult                        │
-│ The adapter logs a deprecation warning                                                 │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 2. UPDATE CALLERS TO THE CURRENT CONTRACT                                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Build DetectionContext -> call detect(context)                                         │
-│ Read result.is_candidate / score / lines by name                                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 3. ADD METADATA AND DIAGNOSTICS                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Use nested current/previous metadata when supplied                                     │
-│ Read result.metrics and plugin-specific extras                                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ OLD IMPLEMENTATION IS A DIFFERENT CASE                                                 │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ A subclass still implementing detect(current,previous,roi,params)                      │
-│ is not automatically adapted by detect_legacy. Update or wrap it.                      │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 4. Migration distinguishes old-shaped calls from old implementations](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-26.png)
 
 **Figure 4. Migration distinguishes old-shaped calls from old implementations**
+
+**1 — Old-shaped call.** `detect_legacy(current, previous, mask, params)` constructs a context for a new-contract detector, returns `DetectionResult` and logs a deprecation warning.
+
+**2 — Current callers.** Construct `DetectionContext`, call `detect(context)`, and read `is_candidate`, `score` and `lines` by name.
+
+**3 — Metadata and diagnostics.** Use supplied nested current/previous metadata, `metrics` and plugin-specific `extras`. A subclass still implementing the four-argument `detect` is not automatically adapted; update or wrap it.
 
 `detect_legacy(current, previous, mask, params)` adapts an old-shaped **call** to a new-contract detector and returns `DetectionResult`, logging a deprecation warning. It does not wrap an old subclass whose own `detect()` still expects four arguments or returns a tuple. Such implementations must be updated or explicitly adapted before using the current pipeline. Adopt the context contract first, then add metadata/diagnostics.
 
@@ -329,54 +266,19 @@ Hooks are optional, discoverable, ordered, and configurable. Transform hooks ret
 
 ### 8.3 Hook Architecture Overview
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN PROCESS: discovery and setup                                                      │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Collect files -> on_file_found -> keep/drop                                            │
-│ ROI selection and parameter setup                                                      │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ PAIR PROCESSING (worker when parallel)                                                 │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Load current + previous -> normalize InputContext                                      │
-│ on_image_loaded -> DetectionContext -> detector                                        │
-│ Normalize DetectionResult -> on_detection_complete                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN PROCESS: output and progress                                                      │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ on_detection_result (every returned result)                                            │
-│ is_candidate? YES -> save_candidate -> OutputResult                                    │
-│                    -> on_output_saved -> on_candidate_detected                         │
-│               NO  -> skip candidate saving                                             │
-│ Record progress for the pair                                                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN PROCESS: completed batch                                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Sort this batch by frame_index -> on_batch_results_sorted                              │
-│ on_batch_complete                                                                      │
-│ Parallel batches arrive in completion order                                            │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN PROCESS: end of this invocation                                                   │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ on_pipeline_complete -> on_all_detections_sorted                                       │
-│ Final list is sorted across all completed batches                                      │
-│ Merge aircraft extras into existing candidate details                                  │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 5. Hook lifecycle with main-process and worker boundaries](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-05.png)
 
 **Figure 5. Hook lifecycle with main-process and worker boundaries**
+
+**1 — Main-process setup.** `on_file_found` can keep or drop discovered files; ROI and parameters are prepared.
+
+**2 — Pair processing.** Workers load and normalize the two `InputContext` objects, run `on_image_loaded`, build `DetectionContext`, detect, normalize `DetectionResult`, then run `on_detection_complete`.
+
+**3 — Main-process output.** `on_detection_result` runs for every returned result. Candidates call `save_candidate`, `on_output_saved`, then `on_candidate_detected`; non-candidates skip saving. Record pair progress.
+
+**4 — Batch completion.** Sort the completed batch by `frame_index`, run `on_batch_results_sorted`, then `on_batch_complete`. Parallel batches arrive in completion order.
+
+**5 — Invocation end.** Run `on_pipeline_complete`, then `on_all_detections_sorted` on the final list sorted across completed batches. Merge aircraft extras into existing candidate details after persistence.
 
 **Diagram notes.** Invocation locations and order. Initial ROI loading is a separate setup step; hooks are not a guarantee that every startup/sample load passes through the pair-processing path.
 
@@ -386,40 +288,17 @@ Pipeline hooks are independently registered plugins. Output lifecycle hooks are 
 
 #### 8.4.1 Pipeline Hooks (v1.6.6)
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ PARALLEL BATCHES COMPLETE                                                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Arrival example: batch B [5,6] -> batch A [1,2]                                        │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ OUTPUT AND PROGRESS ALREADY RECORDED                                                   │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Sort each batch internally -> on_batch_results_sorted                                  │
-│ Append lightweight SortedDetection records (no image/ROI arrays)                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ END OF CURRENT INVOCATION                                                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Sort all current records: [1,2,5,6] -> on_all_detections_sorted                        │
-│ Includes non-candidates; omit failed pairs with no frame indices                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ ANNOTATION, NOT RETROACTIVE CANDIDATE FILTERING                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ aircraft_trail adds likelihood, track ID and evidence in extras                        │
-│ Candidate files and counts are already recorded                                        │
-│ Resume does not reconstruct previous-run records; Ctrl-C skips final analysis          │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 6. Ordered results after persistence](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-28.png)
 
 **Figure 6. Ordered results after persistence**
+
+**1 — Arrival.** Parallel batch B [5,6] can arrive before A [1,2].
+
+**2 — Persistence.** Output and progress are already recorded before sorting. Each batch is sorted internally; `SortedDetection` records omit image and ROI arrays.
+
+**3 — Invocation sort.** Sort current records into [1,2,5,6], including non-candidates; omit failed pairs lacking frame indices.
+
+**4 — Annotation.** `aircraft_trail` adds likelihood, track ID and evidence in extras after candidate files and counts are recorded. Resume does not reconstruct previous-run records, and Ctrl-C skips final analysis.
 
 | Method | Return / purpose |
 | --- | --- |
@@ -449,33 +328,15 @@ hook = HookRegistry.create("aircraft_trail", {})
 
 #### Why a Centralized Registry?
 
-```text
-┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
-│ ENTRY POINTS             │   │ LOCAL FILES              │   │ RUNTIME MAP              │
-├──────────────────────────┤   ├──────────────────────────┤   ├──────────────────────────┤
-│ Installed packages       │   │ ~/.detect_meteors/       │   │ HookRegistry.register()  │
-│ detect_meteors.hook      │   │ hook_plugins/*.py        │   │ Current process only     │
-└──────────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
-              │                              │                              │
-              └──────────────────────────────┬──────────────────────────────┘
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ HookRegistry                                                                           │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Lookup name -> configuration -> selected ordered hook instances                        │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ PROCESS PLACEMENT                                                                      │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Parallel pair hooks: worker-local instances / state                                    │
-│ Output and sorted-result hooks: main process                                           │
-│ Worker discovery must not rely on inheriting a runtime registration.                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 7. Hook discovery and process-local state](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-29.png)
 
 **Figure 7. Hook discovery and process-local state**
+
+**1 — Installed.** Entry points use `detect_meteors.hook`.
+
+**2 — Local.** Discover `~/.detect_meteors/hook_plugins/*.py`; name lookup plus configuration creates ordered selected hook instances.
+
+**3 — Runtime and processes.** `HookRegistry.register()` is process-local. Parallel pair hooks have worker-local instances/state; output and sorted-result hooks run in the main process. Worker discovery must not depend on inherited runtime registration.
 
 Entry points (`detect_meteors.hook`), `~/.detect_meteors/hook_plugins/`, and runtime overrides use the same lookup pattern as other plugins. For parallel processing, use discoverable classes rather than relying on a runtime registration being inherited by spawned workers. Stateful per-pair hooks have worker-local state; final sorted hooks supply an ordered main-process view.
 
@@ -496,33 +357,13 @@ config = PipelineConfig(
 
 ### 8.7 Error Handling Strategy
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ HOOK FAILURE                                                                           │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Pipeline plugin hooks and output lifecycle methods use the error policy                │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
-│ raise (default)                        │      │ warn                                   │
-├────────────────────────────────────────┤      ├────────────────────────────────────────┤
-│ Wrap as MeteorHookError                │      │ Log a warning                          │
-│ Propagate failure                      │      │ Continue processing                    │
-│ Processing stops                       │      │                                        │
-│                                        │      │ Does not roll back                     │
-│ Use when skipping an                   │      │ changes made before failure            │
-│ essential hook is invalid              │      │ Choose intentionally                   │
-└────────────────────────────────────────┘      └────────────────────────────────────────┘
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ NOTIFICATION-ONLY EXTENSIONS                                                           │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ A notifier can also catch its own transport failures.                                  │
-│ Transform and filter failures may change the validity of results.                      │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 8. Hook errors: propagate or warn and continue](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-30.png)
 
 **Figure 8. Hook errors: propagate or warn and continue**
+
+**1 — `raise` (default).** Wrap failure as `MeteorHookError` and propagate it, stopping processing.
+
+**2 — `warn`.** Log a warning and continue; changes made before failure are not rolled back. The policy covers pipeline plugin hooks and output lifecycle methods. A notifier may catch its own transport errors; transform/filter failures can change result validity.
 
 `raise` wraps a hook failure in `MeteorHookError` and propagates it; `warn` logs and continues. For notification-only hooks, local exception handling can preserve results. For essential filters or transformations, silently skipping a failure may invalidate the run, so choose policy deliberately. “Warn” does not roll back changes a hook made before failing.
 

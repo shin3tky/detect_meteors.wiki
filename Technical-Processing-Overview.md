@@ -4,6 +4,8 @@
 
 
 
+Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
+
 ## Abstract
 
 Detect Meteors extracts candidate frames from sequential RAW photographs using absolute frame differences, binary masks, morphological opening, Hough line segments, and contour geometry. This page explains the default detector and its parameter-estimation paths. It documents algorithm behavior and assumptions; it does not establish recall, precision, or scientific identification of meteors.
@@ -32,142 +34,39 @@ The processing sequence comes from the default `HoughDetector`; alternative dete
 
 ### 2.1 Processing Pipeline
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 1: RAW loading and 2 x 2 averaging                                               │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Sensor mosaic                 Analysis image                                           │
-│ R G R G                       a b                                                      │
-│ G B G B    average blocks ->  c d                                                      │
-│ R G R G                       uint16, one channel                                      │
-│ G B G B                       1/4 as many pixels                                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 2: Absolute difference of adjacent frames (schematic pixels)                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Previous          Current           |current - previous|                               │
-│ * . . . . .       * . . . . .         . . . . . .                                      │
-│ . . . . . .       . # # # . .         . # # # . .                                      │
-│ . . . . . .       . # # # . .         . # # # . .                                      │
-│ . . . . . .       . # # # . .         . # # # . .                                      │
-│ * unchanged star cancels; moving stars can leave residuals                             │
-│ The sign is lost: a previous-frame trail also contributes                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 3: Threshold, then cast mask to uint8                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ D(x,y) > diff_threshold -> 255; otherwise -> 0                                         │
-│ Intensity differences -> binary foreground                                             │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 4: Apply ROI mask                                                                │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Binary mask             Sky ROI polygon          Masked result                         │
-│ +--------------+         /------------\          +--------------+                      │
-│ |  ###         |        /     SKY      \         |  ###         |                      │
-│ |   ###        |       /                \        |   ###        |                      │
-│ |--------------|       ------------------        |--------------|                      │
-│ | ##   ##      |          foreground             | . . . . . .  |                      │
-│ +--------------+                                 +--------------+                      │
-│ Binary mask AND ROI: keep sky pixels; exclude foreground (schematic)                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 5: Morphological opening (3 x 3 kernel)                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Before            Kernel            After (schematic)                                  │
-│ . . . . . #       1 1 1             . . . . . .                                        │
-│ . # # # . .       1 1 1             . # # # . .                                        │
-│ . # # # . .       1 1 1             . # # # . .                                        │
-│ . # # # . .                         . # # # . .                                        │
-│ Isolated point removed; a sufficiently thick structure can remain                      │
-│ Long but narrow trails can also disappear                                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 6: Probabilistic Hough line detection                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Binary foreground       Vote space (concept)      Returned segments                    │
-│ . ### . . .             rho ^                    . / . . . .                           │
-│ . . ### . .                 | . . . . .          . . / . . .                           │
-│ . . . ### .                 | . . X . .          . . . / . .                           │
-│                             +----------> theta   (x1,y1,x2,y2)                         │
-│ X: a vote-space cell with line support; HoughLinesP returns segments                   │
-│ Whole-mask score S = sum of returned segment lengths                                   │
-│ Overlapping segments can contribute more than once                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 7: Contour geometry                                                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Area A > min_area? -> rotated minimum-area rectangle                                   │
-│           /-----------------/    long side                                             │
-│          /-----------------/     short side                                            │
-│ R = long_side / max(short_side, 1); skip zero-sided rectangles                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 8: Candidate decision                                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ S >= min_line_score  (score over the entire ROI mask)                                  │
-│ AND at least ONE contour has:                                                          │
-│     A > min_area AND R > min_aspect_ratio                                              │
-│ YES -> current RAW + candidate debug image for human review                            │
-│ NO  -> reject pair; line segments are not assigned to the contour                      │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 1. Eight stages of the default detector](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-01.png)
 
 **Figure 1. Eight stages of the default detector**
+
+**1 — Loading.** Average each 2×2 RAW mosaic block into one single-channel `uint16` pixel; the analysis image has one quarter as many pixels.
+
+**2 — Difference.** Take the absolute difference of adjacent images. Unchanged stars cancel; moving stars and trails from either image can remain because the sign is lost.
+
+**3 — Threshold.** Values above `diff_threshold` become 255; other values become 0 in a `uint8` mask.
+
+**4 — ROI.** AND the binary mask with the selected sky polygon to exclude foreground pixels.
+
+**5 — Opening.** A 3×3 kernel removes isolated structures. Thick structures can survive; long but narrow trails can disappear.
+
+**6 — Lines.** `HoughLinesP` returns segments. The whole-mask score is the sum of their lengths; overlapping segments may contribute more than once.
+
+**7 — Contours.** For a contour with `A > min_area`, use a rotated minimum-area rectangle. Compute `R = long_side / max(short_side, 1)` and skip zero-sided rectangles.
+
+**8 — Decision.** Require `S >= min_line_score` over the whole mask AND at least one contour satisfying `A > min_area` and `R > min_aspect_ratio`. Save the current RAW and candidate debug image for human review. Lines are not assigned to that contour.
 
 **Diagram notes.** Default processing sequence. All spatial thresholds refer to the analysis image after binning, unless the parameter-estimation function explicitly uses metadata resolution.
 
 ### 2.2 Parameter Estimation Architecture
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ --auto-params at startup                                                               │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Extract initial metadata and calculate NPF metrics                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ BRANCH: npf_recommended_sec is nonzero?                                                │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ YES -> NPF / metadata heuristics                                                       │
-│ NO  -> sampled differences, bright contours, image diagonal                            │
-│ has_complete_data is a separate diagnostic indicator                                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ THREE PARAMETERS                                                                       │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ diff_threshold: empirical [3,18] | NPF [3,25]                                          │
-│ min_area: empirical floor 10, clip [8,50] | NPF [3,50]                                 │
-│ min_line_score: empirical [40,150] | NPF [30,200]                                      │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ RESOLVED STARTING SETTINGS                                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Preserve individually supplied CLI thresholds                                          │
-│ No automatic per-frame re-estimation                                                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 2. Alternative parameter-estimation paths](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-44.png)
 
 **Figure 2. Alternative parameter-estimation paths**
+
+**1 — Startup.** `--auto-params` extracts initial metadata and calculates NPF metrics.
+
+**2 — Branch.** Nonzero `npf_recommended_sec` selects NPF/metadata heuristics; otherwise use sampled differences, bright contours and image diagonal. `has_complete_data` is a separate diagnostic indicator.
+
+**3 — Starting parameters.** Empirical ranges: difference [3,18], area floor 10 with clip [8,50], line score [40,150]. NPF ranges: [3,25], [3,50], [30,200]. Preserve individual CLI thresholds; do not re-estimate automatically per frame.
 
 **Diagram notes.** Alternative estimation paths. The CLI derives a parameter set at startup from the first file and/or initial samples. It does not combine every estimator or adapt to each frame automatically.
 
@@ -255,49 +154,17 @@ The line-score heuristic uses a 3× star-trail proxy followed by a 0.6 multiplie
 
 ### 4.2 EXIF Metadata Extraction
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ START: missing fields are None                                                         │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Pillow unavailable? -> return missing fields                                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 1. Embedded JPEG thumbnail                                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ rawpy.extract_thumb -> Pillow -> EXIF                                                  │
-│ Retain values successfully extracted                                                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 2. Conditional direct read                                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Actual focal_length still missing?                                                     │
-│   YES -> Pillow opens RAW and reads EXIF                                               │
-│   NO  -> skip this strategy                                                            │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 3. Conditional dimension read                                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ image_width or image_height still missing?                                             │
-│   YES -> rawpy raw_width / raw_height                                                  │
-│   NO  -> retain existing dimensions                                                    │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ PARTIAL METADATA                                                                       │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Missing ISO / aperture / exposure remain None                                          │
-│ No invented shooting defaults; dimensions may be thumbnail size                        │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 3. Conditional EXIF extraction](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-32.png)
 
 **Figure 3. Conditional EXIF extraction**
+
+**1 — Missing fields.** Start with `None`; if Pillow is unavailable, return missing fields.
+
+**2 — Thumbnail.** `rawpy.extract_thumb` and Pillow read embedded JPEG EXIF and retain successfully extracted values.
+
+**3 — Conditional direct read.** Open RAW with Pillow only when actual `focal_length` is still missing; otherwise skip this strategy.
+
+**4 — Dimensions.** Read rawpy `raw_width`/`raw_height` only if image dimensions remain missing. Missing ISO/aperture/exposure stay `None`; retained dimensions can be thumbnail-sized. No shooting defaults are invented.
 
 Extraction attempts embedded JPEG EXIF first. It tries direct PIL reading if actual focal length remains missing, then rawpy dimensions if dimensions remain missing. Missing fields stay `None`; the extractor does not invent aperture, ISO, or exposure values. Thumbnail dimensions may differ from the mosaic dimensions. See [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]].
 
@@ -336,42 +203,17 @@ With `--fisheye`, the implemented edge focal factor is `cos(π/4) ≈ 0.707`, an
 
 ### 6.1 Parallel Batch Processing
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN: schedule batches                                                                 │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Adjacent pairs are grouped into submitted batches                                      │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-              ┌──────────────────────────────┴──────────────────────────────┐
-              ▼                              ▼                              ▼
-┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
-│ WORKER 1                 │   │ WORKER 2                 │   │ WORKER N                 │
-├──────────────────────────┤   ├──────────────────────────┤   ├──────────────────────────┤
-│ Batch A: pairs 1..k      │   │ Batch B: next pairs      │   │ Other batches            │
-│ Load both images         │   │ Load both images         │   │ Load both images         │
-│ Detect each pair         │   │ Detect each pair         │   │ Detect each pair         │
-└──────────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
-              │                              │                              │
-              └──────────────────────────────┬──────────────────────────────┘
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN: collect completed batches                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ B can arrive before A; completion order is not frame order                             │
-│ Output / progress -> sort WITHIN each batch -> batch hook                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN: final ordered analysis                                                           │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Sort results from THIS invocation across all batches                                   │
-│ on_all_detections_sorted -> annotations after saving                                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 4. Parallel work and result ordering](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-46.png)
 
 **Figure 4. Parallel work and result ordering**
+
+**1 — Schedule.** The main process groups adjacent pairs into submitted batches.
+
+**2 — Workers.** Each worker loads both images and detects each pair in its batch.
+
+**3 — Completion.** B can arrive before A. The main process records output/progress, sorts within each batch, then runs the batch hook.
+
+**4 — Final analysis.** Sort this invocation's results across batches and run `on_all_detections_sorted`. Annotations happen after saving.
 
 `ProcessPoolExecutor` processes batches containing adjacent pairs. The current batch function loads both images for each pair. Multiple processes avoid a single Python interpreter’s GIL restriction, but I/O, decoding, transfer, and memory availability affect throughput. No fixed speedup is established.
 

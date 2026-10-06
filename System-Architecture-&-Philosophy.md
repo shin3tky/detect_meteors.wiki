@@ -4,6 +4,8 @@
 
 Reviewed against v1.6.10 (source: `7625b0a`). Version numbers attached to features describe their introduction, not the current API contract.
 
+Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
+
 ## Abstract
 
 This technical walkthrough describes a computer vision pipeline that extracts meteor candidates from sequential RAW photographs. Temporal differencing highlights changes; morphological opening suppresses small structures; probabilistic Hough detection and contour geometry identify elongated features. EXIF metadata and NPF-inspired heuristics provide starting parameters for an optical setup. Plugins and hooks extend loading, detection, output, and analysis. Candidates still require review: these operations do not establish that an object is a meteor, and the repository does not provide a benchmark demonstrating accuracy across camera systems.
@@ -101,140 +103,37 @@ The NPF path uses ISO, exposure, overshoot, focal length, and trail-length proxi
 
 ### 3.1 Pipeline Overview
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 1: RAW loading and 2 x 2 averaging                                               │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Sensor mosaic                 Analysis image                                           │
-│ R G R G                       a b                                                      │
-│ G B G B    average blocks ->  c d                                                      │
-│ R G R G                       uint16, one channel                                      │
-│ G B G B                       1/4 as many pixels                                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 2: Absolute difference of adjacent frames (schematic pixels)                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Previous          Current           |current - previous|                               │
-│ * . . . . .       * . . . . .         . . . . . .                                      │
-│ . . . . . .       . # # # . .         . # # # . .                                      │
-│ . . . . . .       . # # # . .         . # # # . .                                      │
-│ . . . . . .       . # # # . .         . # # # . .                                      │
-│ * unchanged star cancels; moving stars can leave residuals                             │
-│ The sign is lost: a previous-frame trail also contributes                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 3: Threshold, then cast mask to uint8                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ D(x,y) > diff_threshold -> 255; otherwise -> 0                                         │
-│ Intensity differences -> binary foreground                                             │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 4: Apply ROI mask                                                                │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Binary mask             Sky ROI polygon          Masked result                         │
-│ +--------------+         /------------\          +--------------+                      │
-│ |  ###         |        /     SKY      \         |  ###         |                      │
-│ |   ###        |       /                \        |   ###        |                      │
-│ |--------------|       ------------------        |--------------|                      │
-│ | ##   ##      |          foreground             | . . . . . .  |                      │
-│ +--------------+                                 +--------------+                      │
-│ Binary mask AND ROI: keep sky pixels; exclude foreground (schematic)                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 5: Morphological opening (3 x 3 kernel)                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Before            Kernel            After (schematic)                                  │
-│ . . . . . #       1 1 1             . . . . . .                                        │
-│ . # # # . .       1 1 1             . # # # . .                                        │
-│ . # # # . .       1 1 1             . # # # . .                                        │
-│ . # # # . .                         . # # # . .                                        │
-│ Isolated point removed; a sufficiently thick structure can remain                      │
-│ Long but narrow trails can also disappear                                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 6: Probabilistic Hough line detection                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Binary foreground       Vote space (concept)      Returned segments                    │
-│ . ### . . .             rho ^                    . / . . . .                           │
-│ . . ### . .                 | . . . . .          . . / . . .                           │
-│ . . . ### .                 | . . X . .          . . . / . .                           │
-│                             +----------> theta   (x1,y1,x2,y2)                         │
-│ X: a vote-space cell with line support; HoughLinesP returns segments                   │
-│ Whole-mask score S = sum of returned segment lengths                                   │
-│ Overlapping segments can contribute more than once                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 7: Contour geometry                                                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Area A > min_area? -> rotated minimum-area rectangle                                   │
-│           /-----------------/    long side                                             │
-│          /-----------------/     short side                                            │
-│ R = long_side / max(short_side, 1); skip zero-sided rectangles                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ STAGE 8: Candidate decision                                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ S >= min_line_score  (score over the entire ROI mask)                                  │
-│ AND at least ONE contour has:                                                          │
-│     A > min_area AND R > min_aspect_ratio                                              │
-│ YES -> current RAW + candidate debug image for human review                            │
-│ NO  -> reject pair; line segments are not assigned to the contour                      │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 1. Detection pipeline: pixels to candidates](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-01.png)
 
 **Figure 1. Detection pipeline: pixels to candidates**
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ RAW metadata + supplied sensor/lens values                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Equivalent focal length f, aperture N, exposure t                                      │
-│ Pixel pitch p: supplied / width-resolution / default                                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ TWO CALCULATIONS FROM THE SAME SETUP                                                   │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ NPF: (35N + 30p) / f -> exposure recommendation                                        │
-│      t / recommendation -> overshoot                                                   │
-│ Star proxy: rotation x exposure x metadata pixels per degree                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ HEURISTIC PARAMETER SELECTION                                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ diff_threshold: base 5 + ISO/exposure/overshoot -> [3, 25]                             │
-│ min_area: trail proxy + focal/overshoot -> [3, 50]                                     │
-│ min_line_score: 3 x trail proxy x 0.6 + factors -> [30, 200]                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ INTERPRETATION                                                                         │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ 3 x is a tuning proxy, not a measured speed ratio                                      │
-│ Code uses equivalent focal length; usual NPF uses actual focal                         │
-│ Keep explicit CLI threshold tokens; otherwise allow estimation                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+**1 — Loading.** Average each 2×2 RAW mosaic block into one single-channel `uint16` pixel; the analysis image has one quarter as many pixels.
+
+**2 — Difference.** Take the absolute difference of adjacent images. Unchanged stars cancel; moving stars and trails from either image can remain because the sign is lost.
+
+**3 — Threshold.** Values above `diff_threshold` become 255; other values become 0 in a `uint8` mask.
+
+**4 — ROI.** AND the binary mask with the selected sky polygon to exclude foreground pixels.
+
+**5 — Opening.** A 3×3 kernel removes isolated structures. Thick structures can survive; long but narrow trails can disappear.
+
+**6 — Lines.** `HoughLinesP` returns segments. The whole-mask score is the sum of their lengths; overlapping segments may contribute more than once.
+
+**7 — Contours.** For a contour with `A > min_area`, use a rotated minimum-area rectangle. Compute `R = long_side / max(short_side, 1)` and skip zero-sided rectangles.
+
+**8 — Decision.** Require `S >= min_line_score` over the whole mask AND at least one contour satisfying `A > min_area` and `R > min_aspect_ratio`. Save the current RAW and candidate debug image for human review. Lines are not assigned to that contour.
+
+![Figure 2. Parameter setup: parallel calculations, then heuristics](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-02.png)
 
 **Figure 2. Parameter setup: parallel calculations, then heuristics**
+
+**1 — Inputs.** Resolve equivalent focal length, aperture, exposure and pixel pitch from metadata, supplied values, width/resolution or defaults.
+
+**2 — Parallel calculations.** NPF supplies `(35N + 30p) / f` and an exposure overshoot ratio. A separate rotation/exposure/angular-scale calculation supplies the star-trail proxy.
+
+**3 — Heuristics.** `diff_threshold`: base 5 plus ISO/exposure/overshoot factors, clipped to [3,25]. `min_area`: trail/focal/overshoot factors, clipped to [3,50]. `min_line_score`: `3 × trail_proxy × 0.6` plus factors, clipped to [30,200].
+
+**4 — Interpretation.** The multiplier 3 is a tuning proxy, not a measured speed ratio. The code uses equivalent focal length; the usual simplified NPF convention uses actual focal length. Preserve explicit CLI threshold tokens and review estimated starting settings.
 
 The CLI coordinates configuration and parameter setup; `MeteorDetectionPipeline` orchestrates plugins and processing. Parallel work is submitted as batches of adjacent frame pairs. See [[Technical Processing Overview|Technical Processing Overview]].
 
@@ -276,36 +175,17 @@ Loaders, detectors, and handlers communicate through explicit contracts. Registr
 
 ### 5.1 Plugin Categories
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MeteorDetectionPipeline                                                                │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Named plugin selection + versioned contracts                                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-              ┌──────────────────────────────┴──────────────────────────────┐
-              ▼                              ▼                              ▼
-┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
-│ INPUT                    │   │ DETECTOR                 │   │ OUTPUT                   │
-├──────────────────────────┤   ├──────────────────────────┤   ├──────────────────────────┤
-│ BaseInputLoader          │   │ BaseDetector             │   │ BaseOutputHandler        │
-│ load(filepath)           │   │ detect(context)          │   │ save_candidate(...)      │
-│ -> InputContext          │   │ -> DetectionResult       │   │ -> OutputResult          │
-│ LoaderRegistry           │   │ DetectorRegistry         │   │ OutputHandlerRegistry    │
-│ default: raw             │   │ default: hough           │   │ default: file            │
-└──────────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
-              │                              │                              │
-              └──────────────────────────────┬──────────────────────────────┘
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Discovery + lookup                                                                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Built-ins -> sorted entry points -> sorted local files                                 │
-│ Runtime registrations override lookup, in their own process                            │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 3. Plugin infrastructure](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-03.png)
 
 **Figure 3. Plugin infrastructure**
+
+**1 — Input.** `BaseInputLoader.load(filepath)` returns `InputContext`; `LoaderRegistry` selects the loader (default: `raw`).
+
+**2 — Detector.** `BaseDetector.detect(context)` returns `DetectionResult`; `DetectorRegistry` selects the detector (default: `hough`).
+
+**3 — Output.** `BaseOutputHandler.save_candidate(...)` returns `OutputResult`; `OutputHandlerRegistry` selects the handler (default: `file`).
+
+Discovery checks built-ins, sorted entry points, then sorted local files. Runtime registrations override name lookup only in their own process. `MeteorDetectionPipeline` coordinates the named plugins and versioned contracts.
 
 | Category | Base class | Registry | Default |
 | --- | --- | --- | --- |
@@ -317,48 +197,19 @@ The output handler copies source files and writes debug images. Progress persist
 
 ### 5.2 Data Contracts
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Loader                                                                                 │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ load(filepath) -> InputContext                                                         │
-│ Image + filepath + metadata + loader information                                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Detector                                                                               │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ InputContext image pairs -> DetectionContext                                           │
-│ detect(context) -> DetectionResult                                                     │
-│ Candidate + score + lines + aspect + metrics + extras                                  │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Pipeline: output bridge                                                                │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Pass source path, filename, optional debug image and ROI polygon                       │
-│ Do not pass the entire DetectionResult into save_candidate                             │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Output handler                                                                         │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ save_candidate(...) -> OutputResult                                                    │
-│ saved + output/debug paths + handler information                                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Pipeline progress manager                                                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Record pair outcome / candidate details in progress JSON                               │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 4. Data crosses explicit boundaries](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-04.png)
 
 **Figure 4. Data crosses explicit boundaries**
+
+**1 — Loader.** `InputContext` carries the image, filepath, metadata and loader information.
+
+**2 — Detector.** Image pairs enter `DetectionContext`; `DetectionResult` carries candidate status, score, lines, aspect, metrics and extras.
+
+**3 — Output bridge.** Pass the source path, filename, optional debug image and ROI polygon. Do not pass the entire `DetectionResult` to `save_candidate`.
+
+**4 — Output.** `OutputResult` carries `saved`, output/debug paths and handler information.
+
+**5 — Progress.** The pipeline's progress manager records pair outcomes and candidate details in progress JSON.
 
 | Contract | Role |
 | --- | --- |
@@ -383,54 +234,19 @@ Hooks support file filtering, image transformation, score adjustment, and teleme
 
 ### 6.2 Pipeline Hooks
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN PROCESS: discovery and setup                                                      │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Collect files -> on_file_found -> keep/drop                                            │
-│ ROI selection and parameter setup                                                      │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ PAIR PROCESSING (worker when parallel)                                                 │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Load current + previous -> normalize InputContext                                      │
-│ on_image_loaded -> DetectionContext -> detector                                        │
-│ Normalize DetectionResult -> on_detection_complete                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN PROCESS: output and progress                                                      │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ on_detection_result (every returned result)                                            │
-│ is_candidate? YES -> save_candidate -> OutputResult                                    │
-│                    -> on_output_saved -> on_candidate_detected                         │
-│               NO  -> skip candidate saving                                             │
-│ Record progress for the pair                                                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN PROCESS: completed batch                                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Sort this batch by frame_index -> on_batch_results_sorted                              │
-│ on_batch_complete                                                                      │
-│ Parallel batches arrive in completion order                                            │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MAIN PROCESS: end of this invocation                                                   │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ on_pipeline_complete -> on_all_detections_sorted                                       │
-│ Final list is sorted across all completed batches                                      │
-│ Merge aircraft extras into existing candidate details                                  │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 5. Hook insertion points and process boundaries](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-05.png)
 
 **Figure 5. Hook insertion points and process boundaries**
+
+**1 — Main-process setup.** `on_file_found` can keep or drop discovered files; ROI and parameters are prepared.
+
+**2 — Pair processing.** Workers load and normalize the two `InputContext` objects, run `on_image_loaded`, build `DetectionContext`, detect, normalize `DetectionResult`, then run `on_detection_complete`.
+
+**3 — Main-process output.** `on_detection_result` runs for every returned result. Candidates call `save_candidate`, `on_output_saved`, then `on_candidate_detected`; non-candidates skip saving. Record pair progress.
+
+**4 — Batch completion.** Sort the completed batch by `frame_index`, run `on_batch_results_sorted`, then `on_batch_complete`. Parallel batches arrive in completion order.
+
+**5 — Invocation end.** Run `on_pipeline_complete`, then `on_all_detections_sorted` on the final list sorted across completed batches. Merge aircraft extras into existing candidate details after persistence.
 
 | Hook | Effect |
 | --- | --- |

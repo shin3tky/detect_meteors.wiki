@@ -4,6 +4,8 @@
 
 Reviewed against v1.6.10 (source: `7625b0a`). Version numbers attached to features describe their introduction, not the current API contract.
 
+Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
+
 ## Plugin Architecture and Internationalization
 
 ### Abstract
@@ -31,36 +33,17 @@ This page covers plugin categories, configuration, discovery, registries, error 
 
 ### 1.3 System Architecture
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MeteorDetectionPipeline                                                                │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Named plugin selection + versioned contracts                                           │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-              ┌──────────────────────────────┴──────────────────────────────┐
-              ▼                              ▼                              ▼
-┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────┐
-│ INPUT                    │   │ DETECTOR                 │   │ OUTPUT                   │
-├──────────────────────────┤   ├──────────────────────────┤   ├──────────────────────────┤
-│ BaseInputLoader          │   │ BaseDetector             │   │ BaseOutputHandler        │
-│ load(filepath)           │   │ detect(context)          │   │ save_candidate(...)      │
-│ -> InputContext          │   │ -> DetectionResult       │   │ -> OutputResult          │
-│ LoaderRegistry           │   │ DetectorRegistry         │   │ OutputHandlerRegistry    │
-│ default: raw             │   │ default: hough           │   │ default: file            │
-└──────────────────────────┘   └──────────────────────────┘   └──────────────────────────┘
-              │                              │                              │
-              └──────────────────────────────┬──────────────────────────────┘
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Discovery + lookup                                                                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Built-ins -> sorted entry points -> sorted local files                                 │
-│ Runtime registrations override lookup, in their own process                            │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 1. Plugin classes, registries, and contracts](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-03.png)
 
 **Figure 1. Plugin classes, registries, and contracts**
+
+**1 — Input.** `BaseInputLoader.load(filepath)` returns `InputContext`; `LoaderRegistry` selects the loader (default: `raw`).
+
+**2 — Detector.** `BaseDetector.detect(context)` returns `DetectionResult`; `DetectorRegistry` selects the detector (default: `hough`).
+
+**3 — Output.** `BaseOutputHandler.save_candidate(...)` returns `OutputResult`; `OutputHandlerRegistry` selects the handler (default: `file`).
+
+Discovery checks built-ins, sorted entry points, then sorted local files. Runtime registrations override name lookup only in their own process. `MeteorDetectionPipeline` coordinates the named plugins and versioned contracts.
 
 **Diagram notes.** Registry-mediated plugin selection. Hooks are a separate extension category using `HookRegistry`.
 
@@ -72,43 +55,15 @@ Separate loading, detection, and persistence; discover third-party implementatio
 
 ### 2.2 Plugin Categories
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ INPUT LOADERS                                                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Built-in: RawImageLoader (raw)                                                         │
-│ Possible extension: FITS / processed images / video-derived files                      │
-│ Each loader supplies image format, metadata, and configuration semantics               │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ DETECTORS                                                                              │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Built-in: HoughDetector (hough), SimpleThresholdDetector                               │
-│ Possible extension: learned model / templates / temporal analysis                      │
-│ Score meanings and required image layout belong to each detector                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ OUTPUT HANDLERS                                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Built-in: FileOutputHandler (file)                                                     │
-│ Possible extension: database / cloud persistence / notifications                       │
-│ Return OutputResult; progress management stays with the pipeline                       │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ EXTENSION BOUNDARY                                                                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ These examples are not automatically installed capabilities                            │
-│ Streams and new extensions can also require file-collection changes                    │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 2. Built-ins and possible extensions](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-35.png)
 
 **Figure 2. Built-ins and possible extensions**
+
+**1 — Input.** Built-in `RawImageLoader` (`raw`); possible extensions include FITS, processed images and video-derived files, with their own format/metadata/config semantics.
+
+**2 — Detection.** Built-ins are `HoughDetector` (`hough`) and `SimpleThresholdDetector`; learned models, templates or temporal analysis are possible extensions with detector-specific image layouts and score meanings.
+
+**3 — Output.** Built-in `FileOutputHandler` (`file`); databases, cloud persistence or notifications are possible extensions returning `OutputResult`. Progress stays with the pipeline. Dashed extensions are not installed capabilities; streams can also require file-collection changes.
 
 Built-in input is `RawImageLoader` (`raw`), built-in detectors are `HoughDetector` (`hough`) and `SimpleThresholdDetector` (`simple_threshold`), and built-in output is `FileOutputHandler` (`file`). FITS/video loading, learned detectors, databases, cloud storage, and notifications are possible extensions, not automatically available services. The file-oriented pipeline may need more changes for continuous streams.
 
@@ -118,81 +73,33 @@ Discovery populates a cache of classes. Resolution chooses a class by name; cons
 
 #### Discovery Order
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 1. BUILT-IN CLASSES                                                                    │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ raw input / hough and simple_threshold detectors / file output                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 2. INSTALLED ENTRY POINTS (sorted by name)                                             │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ detect_meteors.input       -> package.module:LoaderClass                               │
-│ detect_meteors.detector    -> package.module:DetectorClass                             │
-│ detect_meteors.output      -> package.module:HandlerClass                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 3. LOCAL FILES (sorted by filename)                                                    │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ ~/.detect_meteors/                                                                     │
-│   input_plugins/*.py                                                                   │
-│   detector_plugins/*.py                                                                │
-│   output_plugins/*.py                                                                  │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ DISCOVERY CACHE                                                                        │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Category subclass + nonempty plugin_name required                                      │
-│ Later duplicate names -> warning, do not overwrite                                     │
-│ Runtime registrations are a separate lookup override                                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 3. Deterministic discovery: the first valid name wins](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-36.png)
 
 **Figure 3. Deterministic discovery: the first valid name wins**
+
+**1 — Built-ins.** Discover `raw`, `hough`, `simple_threshold` and `file` first.
+
+**2 — Packages.** Sort entry points by name in `detect_meteors.input`, `.detector` and `.output`.
+
+**3 — Local files.** Sort filenames under `~/.detect_meteors/input_plugins/`, `detector_plugins/` and `output_plugins/`.
+
+**4 — Cache.** Require the category subclass and a nonempty `plugin_name`. The first valid name wins; later duplicates warn without replacing it. Runtime registration is a separate lookup override.
 
 Built-ins → entry points sorted by name → local `.py` files sorted by filename. Later duplicate plugin names are warned about and ignored. Entry-point groups are `detect_meteors.input`, `detect_meteors.detector`, and `detect_meteors.output`; local directories are `~/.detect_meteors/input_plugins`, `detector_plugins`, and `output_plugins`. Classes must meet the category’s subclass/name contract, not merely have an arbitrary `plugin_name` attribute.
 
 #### Resolution Priority
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Registry.get(name)                                                                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Normalize plugin name to lowercase                                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 1. RUNTIME REGISTRATION MAP                                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Name present? YES -> return runtime class                                              │
-│               NO  -> continue to discovered classes                                    │
-│ Runtime map belongs to the current process                                             │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 2. DISCOVERED CLASSES                                                                  │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Name present? YES -> return discovered class                                           │
-│               NO  -> KeyError with available names                                     │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Registry.create(name, config)                                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Resolve class -> coerce config -> construct instance                                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 4. Name resolution uses a separate runtime override](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-37.png)
 
 **Figure 4. Name resolution uses a separate runtime override**
+
+**1 — Normalize.** `Registry.get(name)` lowercases the plugin name.
+
+**2 — Runtime map.** If the current process has a runtime registration, return that class.
+
+**3 — Discovery.** Otherwise return the discovered class or raise `KeyError` with available names.
+
+**4 — Construct.** `Registry.create(name, config)` resolves the class, coerces config and constructs the instance.
 
 `Registry.get()` checks runtime registrations first, then discovered plugins. Runtime registrations can override a discovered name and are process-local. Entry points or local plugin files are the reliable discovery path for spawned workers.
 
@@ -290,26 +197,13 @@ TypedDict describes dictionary keys for static type checkers. It does not valida
 
 ### 6.2 Protocol to ABC Migration (v1.5.10)
 
-```text
-┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
-│ PROTOCOL                               │      │ ABC (this project)                     │
-├────────────────────────────────────────┤      ├────────────────────────────────────────┤
-│ Structural compatibility               │      │ Explicit inheritance                   │
-│ Matching methods/attributes            │      │ Implement abstract methods             │
-│ No required inheritance                │      │ Missing methods prevent                │
-│ Can define methods/defaults            │      │ instantiation                          │
-│ Limited runtime checks with            │      │ Can share default methods              │
-│ @runtime_checkable                     │      │ Registry checks subclass               │
-└────────────────────────────────────────┘      └────────────────────────────────────────┘
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ PROJECT CHOICE                                                                         │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ ABC subclass checks make discovery contracts explicit.                                 │
-│ Both approaches support static tools; neither validates every data field.              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 5. Protocol and ABC: different interface contracts](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-38.png)
 
 **Figure 5. Protocol and ABC: different interface contracts**
+
+**1 — Protocol.** Structural compatibility uses matching methods/attributes without required inheritance; protocols can define methods/defaults and provide limited `@runtime_checkable` checks.
+
+**2 — ABC.** This project requires explicit inheritance and implemented abstract methods for instantiation; default methods can be shared and registries check subclasses. Both support static tools; neither validates every data field.
 
 Protocols describe structural compatibility; ABCs require explicit inheritance and prevent instantiating a class with unimplemented abstract methods. Both can provide methods and defaults, and `@runtime_checkable` protocols can support limited runtime checks. IDE support is not exclusive to ABCs. This project uses ABC subclass checks to make discovery and plugin validation explicit.
 
@@ -331,24 +225,19 @@ assert DetectorRegistry.get("hough") is DetectorRegistry.get("HOUGH")
 
 ### 7.3 Configuration Coercion
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ SUPPLIED CONFIG             DECLARED TYPE             RESULT                           │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ None -------------------> ConfigType() -----------> default instance                   │
-│                           required fields missing? -> error                            │
-│                                                                                        │
-│ mapping ----------------> dataclass ConfigType ---> dataclass instance                 │
-│ mapping ----------------> Pydantic ConfigType ----> validated model                    │
-│                                                                                        │
-│ matching instance ------> type already matches ---> pass through                       │
-│ incompatible value --------------------------------> config error                      │
-│                                                                                        │
-│ Dataclass annotations alone do not validate every numeric constraint.                  │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 6. Configuration coercion before construction](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-39.png)
 
 **Figure 6. Configuration coercion before construction**
+
+**1 — `None`.** Construct `ConfigType()`; missing required fields can raise an error.
+
+**2 — Dataclass.** Coerce a mapping into the declared dataclass type; annotations alone do not validate every numeric constraint.
+
+**3 — Pydantic.** Coerce a mapping into a validated model.
+
+**4 — Matching instance.** Pass it through unchanged.
+
+**5 — Incompatible value.** Raise a configuration error before plugin construction.
 
 `None` uses a zero-argument `ConfigType()` when available; a mapping is converted to the declared dataclass or Pydantic model; an already matching instance passes through. Required fields must still be supplied. Unknown fields and incompatible types are rejected or handled according to the config contract; dataclass type hints alone do not validate every numeric value. Pydantic support is optional at the module level.
 
@@ -356,26 +245,13 @@ assert DetectorRegistry.get("hough") is DetectorRegistry.get("HOUGH")
 
 ### 8.1 Exception Hierarchy
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ MeteorError                                                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ ├── MeteorLoadError                                                                    │
-│ │   └── MeteorUnsupportedFormatError                                                   │
-│ ├── MeteorValidationError                                                              │
-│ ├── MeteorHookError                                                                    │
-│ ├── MeteorConfigError                                                                  │
-│ └── MeteorOutputError                                                                  │
-│     ├── MeteorWriteError                                                               │
-│     └── MeteorProgressError                                                            │
-│                                                                                        │
-│ message + filepath + original_error + context                                          │
-│ get_diagnostic_info() -> DiagnosticInfo -> format_for_issue()                          │
-│ Report is generated locally; it is not automatically submitted.                        │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 7. Exception hierarchy and diagnostic context](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-40.png)
 
 **Figure 7. Exception hierarchy and diagnostic context**
+
+**1 — Hierarchy.** `MeteorError` has load, validation, hook, config, output and progress subclasses. `MeteorUnsupportedFormatError` derives from `MeteorLoadError`; `MeteorWriteError` derives from `MeteorOutputError`.
+
+**2 — Diagnostics.** Message, filepath, original error and context feed `get_diagnostic_info()` → `DiagnosticInfo` → `format_for_issue()`. The report is generated locally and is not submitted automatically.
 
 Errors carry context, file path when applicable, and an original exception. `get_diagnostic_info()` and `format_for_issue()` expose structured diagnostics.
 
@@ -391,59 +267,27 @@ Modules use Python logging with per-module loggers. Debug records describe inter
 
 ### 9.1 Localization Policy
 
-```text
-┌────────────────────────────────────────┐      ┌────────────────────────────────────────┐
-│ LOCALIZABLE                            │      │ STABLE IDENTIFIERS                     │
-├────────────────────────────────────────┤      ├────────────────────────────────────────┤
-│ Progress and prompts                   │      │ Plugin/config names                    │
-│ User-facing summaries                  │      │ File names and paths                   │
-│ Warning/error labels                   │      │ Code symbols                           │
-│ Diagnostic headings                    │      │ Logs / exception text                  │
-│                                        │      │ generally in English                   │
-│ Locale catalogs supply                 │      │                                        │
-│ available translations                 │      │ Report labels can translate            │
-└────────────────────────────────────────┘      └────────────────────────────────────────┘
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ CONSISTENT TECHNICAL IDENTIFIERS                                                       │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Translate explanations while preserving API names and catalog keys.                    │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 8. Localization boundaries](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-41.png)
 
 **Figure 8. Localization boundaries**
+
+**1 — Localizable.** Catalogs translate available progress text, prompts, user summaries, warning/error labels and diagnostic headings.
+
+**2 — Stable.** Plugin/config names, file names, paths, code symbols and catalog keys stay consistent. Logs and exception text are generally English; report labels can translate.
 
 Progress, prompts, summaries, and user-facing warning/error labels can be localized. Internal logs, exception text, identifiers, and filesystem names generally stay stable in English. Diagnostic report headings can also be localized; they are not English-only. Technical identifiers remain unchanged in examples, while surrounding explanations can use Japanese terminology.
 
 ### 9.2 Locale Selection
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ SELECT UI LOCALE                                                                       │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ 1. CLI --locale                                                                        │
-│ 2. DETECT_METEORS_LOCALE environment variable                                          │
-│ 3. English default                                                                     │
-│ No automatic operating-system-locale step                                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ NORMALIZE AND LOOK UP EACH MESSAGE                                                     │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Example: ja_JP -> ja-jp -> ja -> en                                                    │
-│ Full locale -> language-only catalog -> English catalog                                │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-                                             │
-                                             ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ IF THE KEY IS STILL MISSING                                                            │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ Return the key itself                                                                  │
-│ Direct get_message() calls must pass their desired locale                              │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figure 9. Locale selection, then message fallback](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-42.png)
 
 **Figure 9. Locale selection, then message fallback**
+
+**1 — Selection.** CLI `--locale`, then `DETECT_METEORS_LOCALE`, then English default; no automatic operating-system-locale step.
+
+**2 — Message fallback.** Normalize, then try full locale → language-only → English, for example `ja_JP` → `ja-jp` → `ja` → `en`.
+
+**3 — Missing key.** Return the key itself if no catalog supplies it. Direct `get_message()` calls must specify their desired locale.
 
 CLI `--locale` → `DETECT_METEORS_LOCALE` environment variable → English. There is no automatic operating-system-locale step. Message lookup normalizes case and separators, tries the full locale, then its language, then English. `get_message()` itself defaults to English; it does not independently read the environment. If a key is absent everywhere, the key itself is returned.
 
