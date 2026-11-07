@@ -1,10 +1,10 @@
-# 技術処理の概要: フックシステムの構成
+# 画像処理アルゴリズム概説: フックアーキテクチャ
 
 [[English|Technical Processing Overview Hook System Architecture]]
 
+用語と記号は [[技術用語集|Technical Terminology (日本語)]] に従います。コード識別子と既存ページの URL は従来の表記を保持します。
 
-
-図は模式的なイラストです。図中の番号に対応する説明に、処理・正確な値・適用条件を示します。
+図は処理を概念的に示す模式図です。各番号に対応する本文で、演算、数値、適用条件を定義します。
 
 ## 拡張と ML 統合に向けた検出器契約の発展
 
@@ -32,11 +32,11 @@ v1.6.1で入力・結果の dataclass、`ImageLike`、診断、スキーマバ�
 
 ### 1.1 v1.5の検出器 API の制約
 
-以前の呼び出しは現在画像、前画像、ROI、平坦なパラメータ辞書を渡し、5要素のタプルを返していました。入力の追加は引数変更を必要とし、呼び出し側はタプルの順序に依存し、診断用の共通コンテナーもありませんでした。NumPy を前提にした契約は、テンソルを直接使う場合も複雑にしていました。
+以前の呼び出しは現在画像、前画像、ROI、平坦なパラメータ辞書を渡し、5要素のタプルを返していました。入力の追加は引数変更を必要とし、呼び出し側はタプルの順序に依存し、診断用の共通コンテナもありませんでした。NumPy を前提にした契約は、テンソルを直接使う場合も複雑にしていました。
 
 ### 1.2 v1.6の設計目標
 
-名前付きの入力・結果フィールドを使い、メタデータが増えてもメソッドの引数を安定させます。画像の明示的変換、名前空間付き設定、任意の診断、必要なスキーマコンバーターを提供します。移行を助ける仕組みですが、任意の旧実装を自動的に互換にするものではありません。
+名前付きの入力・結果フィールドを使い、メタデータが増えてもメソッドの引数を安定させます。画像の明示的変換、名前空間付き設定、任意の診断、必要なスキーマコンバータを提供します。移行を助ける仕組みですが、任意の旧実装を自動的に互換にするものではありません。
 
 <a id="section-2"></a>
 
@@ -48,7 +48,7 @@ dataclass は標準ライブラリでフィールド、初期化、既定値、�
 
 ### 2.2 単一の入力オブジェクトと複数引数
 
-`detect(context)` から画像、ROI、設定、メタデータを名前で参照できます。任意フィールドを加えても検出器の引数は変えずに済みますが、呼び出し側とコンバーターの生成方法には互換性が必要です。パイプラインのメタデータは `current` と `previous` の下にあり、ファイル・画像インデックスの項目を並列に持ちます。現在画像の EXIF は供給されていれば `context.metadata["current"]` から参照します。
+`detect(context)` から画像、ROI、設定、メタデータを名前で参照できます。任意フィールドを加えても検出器の引数は変えずに済みますが、呼び出し側とコンバータの生成方法には互換性が必要です。パイプラインのメタデータは `current` と `previous` の下にあり、ファイル・画像インデックスの項目を並列に持ちます。現在画像の EXIF は供給されていれば `context.metadata["current"]` から参照します。
 
 ### 2.3 ImageLike の Union 型
 
@@ -58,15 +58,15 @@ dataclass は標準ライブラリでフィールド、初期化、既定値、�
 
 **1 — 往復変換。** Tensor→NumPy→Tensor→NumPy は不要なコピーやデバイス間移動を伴い得ます。
 
-**2 — 互換性のある組み合わせ。** `ImageLike` により互換性のあるテンソルローダーと検出器は画像表現を直接渡せます。ただし shape・dtype・チャネル順・デバイスの合意は必要です。
+**2 — 互換性のある組み合わせ。** `ImageLike` により互換性のあるテンソルローダと検出器は画像表現を直接渡せます。ただし shape・dtype・チャネル順・デバイスの合意は必要です。
 
 **3 — NumPy への橋渡し。** OpenCV 検出器の `ensure_numpy()` は、テンソルに `detach().cpu().numpy()`、PIL 画像に `np.array(image)` を適用し、NumPy 配列はそのまま使います。
 
-`ImageLike` は NumPy 配列、任意の PyTorch テンソル、PIL 画像を表します。対応するローダーと検出器の組み合わせならテンソルを直接渡せますが、コピー不要や GPU 対応を自動保証するものではありません。標準検出器は NumPy へ変換して OpenCV を使います。dtype、形状、チャネル順、値域、デバイスはプラグイン契約で定める必要があります。
+`ImageLike` は NumPy 配列、任意の PyTorch テンソル、PIL 画像を表します。対応するローダと検出器の組み合わせならテンソルを直接渡せますが、コピー不要や GPU 対応を自動保証するものではありません。標準検出器は NumPy へ変換して OpenCV を使います。dtype、形状、チャネル順、値域、デバイスはプラグイン契約で定める必要があります。
 
 ### 2.4 スキーマのバージョン管理
 
-契約は現在1の `schema_version` を持ちます。正規化処理は現在のレコードをそのまま返すか、別の版に登録されたコンバーターを呼びます。未登録の版は失敗し、コンバーターは現在の版を返す必要があります。版のタグは管理された移行を可能にしますが、それ自体が変換を実装したり、任意の将来版との互換性を保証したりするわけではありません。
+契約は`schema_version`（現行値1） を持ちます。正規化処理は現在のレコードをそのまま返すか、別の版に登録されたコンバータを呼びます。未登録の版は失敗し、コンバータは現在の版を返す必要があります。版のタグは管理された移行を可能にしますが、それ自体が変換を実装したり、任意の将来版との互換性を保証したりするわけではありません。
 
 ### 2.5 metrics と extras の分担
 
@@ -78,9 +78,9 @@ dataclass は標準ライブラリでフィールド、初期化、既定値、�
 
 **2 — Extras。** 特徴マップ、検出器固有の信頼度、航空機注釈など任意のプラグインデータで、普遍的な比較可能性はありません。
 
-**3 — ハフ変換の意味。** `hough_votes` は累積投票ではなく返された線分の数です。ハフスコアは線分長の合計で、校正された確率ではありません。
+**3 — ハフ変換の意味。** `hough_votes` は累積投票ではなく返された線分の数です。ハフ線分スコアは線分長の合計で、校正された確率ではありません。
 
-`metrics` はミリ秒の処理時間、輪郭数、マスク面積など、意味を共有する診断情報を持ちます。`extras` はプラグイン固有の特徴とフックの注釈を持ちます。検出器間の比較には、単位と定義の一致が引き続き必要です。ハフの `hough_votes` は返された線分数で、投票空間の票数ではありません。従来のキー名と意味を混同しないでください。
+`metrics` はミリ秒の処理時間、輪郭数、マスク面積など、意味を共有する診断情報を持ちます。`extras` はプラグイン固有の特徴とフックの注釈を持ちます。検出器間の比較には、単位と定義の一致が引き続き必要です。Hough 検出器の `hough_votes` は返された線分数で、投票空間の票数ではありません。従来のキー名と意味を混同しないでください。
 
 <a id="section-3"></a>
 
@@ -108,7 +108,7 @@ def make_context(current, previous, roi_mask):
 
 ### 3.2 DetectionResult
 
-必須項目は `is_candidate`、`score`、`lines`、`aspect_ratio`、`debug_image`（`None` 可）です。`extras` と `metrics` の既定値は個別の辞書で、スキーマ版の既定は1です。スコアは検出器ごとに定義され、ハフは信頼度ではなく線分長の合計です。`to_dict()` はデバッグ画像を省きますが、metrics/extras は保持し、そこに JSON 非対応のオブジェクトが入ることもあります。JSON 互換性は作成者が確保してください。
+必須項目は `is_candidate`、`score`、`lines`、`aspect_ratio`、`debug_image`（`None` 可）です。`extras` と `metrics` の既定値は個別の辞書で、スキーマ版の既定は1です。スコアは検出器ごとに定義され、Hough 検出器のスコアは信頼度ではなく線分長の合計です。`to_dict()` はデバッグ画像を省きますが、metrics/extras は保持し、そこに JSON 非対応のオブジェクトが入ることもあります。JSON 互換性は作成者が確保してください。
 
 ### 3.3 runtime_params の名前空間
 
@@ -119,7 +119,7 @@ runtime_params = {
 }
 ```
 
-`split_runtime_params()` は全体の辞書と現在のプラグインの辞書を返します。統合方法は検出器が決め、ハフはプラグイン設定で全体の同名キーを上書きします。平坦なハフキーと対応する `hough` 内のキーを読めますが、必要な設定一式は揃える必要があります。
+`split_runtime_params()` は全体の辞書と現在のプラグインの辞書を返します。統合方法は検出器が決め、Hough 検出器はプラグイン設定で全体の同名キーを上書きします。平坦なハフキーと対応する `hough` 内のキーを読めますが、検出器が要求する設定一式を指定する必要があります。
 
 <a id="section-4"></a>
 
@@ -159,7 +159,7 @@ runtime_params = {
 
 ### 5.2 型の選び方
 
-OpenCV には NumPy、対応するテンソル検出器にはテンソル、画像 I/O が便利な場合は PIL を使います。双方が形状とデバイスを共有すれば、テンソルの直接受け渡しで不要な形式変換を減らせます。ただしモデル固有の前処理やプロセス間転送の費用は残ります。
+OpenCV には NumPy、対応するテンソル検出器にはテンソル、画像 I/O が便利な場合は PIL を使います。双方が形状とデバイスを共有すれば、テンソルの直接受け渡しで不要な形式変換を減らせます。ただしモデル固有の前処理やプロセス間転送のコストは残ります。
 
 <a id="section-6"></a>
 
@@ -187,7 +187,7 @@ OpenCV には NumPy、対応するテンソル検出器にはテンソル、画�
 
 ## 7. 実装例
 
-この最小検出器は、現行契約、設定型、ABC の両メソッド、設定の統合、診断を実装した完全な例です。判定は線スコアだけを使い、標準検出器の面積・縦横比条件を再現するものではありません。NumPy に変換可能な2次元画像と、対応する閾値を渡してください。
+この最小検出器は、現行契約、設定型、ABC の両メソッド、設定の統合、診断を実装した完全な例です。判定はハフ線分スコアだけを使い、標準検出器の面積・アスペクト比条件を再現するものではありません。NumPy に変換可能な2次元画像と、対応する閾値を渡してください。
 
 ```python
 from dataclasses import dataclass
@@ -258,7 +258,7 @@ class ExampleDetector(DataclassDetector[ExampleConfig]):
 
 ### 8.1 問題設定
 
-ファイルの選別、画像変換、結果の観測、出力の報告のために、検出器やハンドラー全体を置き換える必要がないようにします。所定のフック境界から該当するデータ契約へアクセスし、主な処理順を保ちます。
+ファイルの選別、画像変換、結果の観測、出力の報告のために、検出器やハンドラ全体を置き換える必要がないようにします。所定のフック境界から該当するデータ契約へアクセスし、主な処理順を保ちます。
 
 ### 8.2 設計目標
 
@@ -266,25 +266,25 @@ class ExampleDetector(DataclassDetector[ExampleConfig]):
 
 ### 8.3 フック構成の概要
 
-![図5. メインとワーカーの境界を含むフックの流れ](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-05.png)
+![図5. メインとワーカの境界を含むフックの流れ](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-05.png)
 
-**図5. メインとワーカーの境界を含むフックの流れ**
+**図5. メインとワーカの境界を含むフックの流れ**
 
-**1 — 主プロセスの準備。** `on_file_found` が発見したファイルを採用・除外し、ROI とパラメータを準備します。
+**1 — メインプロセスの準備。** `on_file_found` が発見したファイルを採用・除外し、ROI とパラメータを準備します。
 
-**2 — ペア処理。** ワーカーが二つの `InputContext` を読み込み・正規化し、`on_image_loaded`、`DetectionContext` の構築、検出、`DetectionResult` の正規化、`on_detection_complete` の順に進みます。
+**2 — ペア処理。** ワーカが二つの `InputContext` を読み込み・スキーマの正規化し、`on_image_loaded`、`DetectionContext` の構築、検出、`DetectionResult` の正規化、`on_detection_complete` の順に進みます。
 
-**3 — 主プロセスの出力。** 返された全結果に `on_detection_result` を実行します。候補は `save_candidate`、`on_output_saved`、`on_candidate_detected` に進み、非候補は保存を省略します。ペアの進捗を記録します。
+**3 — メインプロセスの出力。** 返された全結果に `on_detection_result` を実行します。候補は `save_candidate`、`on_output_saved`、`on_candidate_detected` に進み、非候補は保存を省略します。ペアの進捗を記録します。
 
 **4 — バッチ完了。** 完了バッチ内を `frame_index` 順に並べ、`on_batch_results_sorted`、`on_batch_complete` を実行します。並列バッチは完了順に到着します。
 
 **5 — 呼び出し終了。** `on_pipeline_complete` の後、完了した全バッチを通して並べた最終リストに `on_all_detections_sorted` を実行します。保存後に航空機の extras を既存の候補詳細へ統合します。
 
-**図の補足.** 呼び出し位置と順序。最初の ROI 用読み込みは別の準備段階で、起動時・標本の全読み込みがペア処理用フックを通る保証ではありません。
+**図の補足。** 呼び出し位置と順序。最初の ROI 用読み込みは別の準備段階で、起動時・標本の全読み込みがペア処理用フックを通る保証ではありません。
 
 ### 8.4 2種類のフック
 
-パイプラインフックは独立して登録するプラグイン、出力ライフサイクルフックは選ばれたハンドラーのメソッドです。どちらも結果を観測できますが、設定、実行プロセス、戻り値契約が異なります。
+パイプラインフックは独立して登録するプラグイン、出力ライフサイクルフックは選ばれたハンドラのメソッドです。どちらも結果を観測できますが、設定、実行プロセス、戻り値契約が異なります。
 
 #### 8.4.1 パイプラインフック（v1.6.6）
 
@@ -298,20 +298,20 @@ class ExampleDetector(DataclassDetector[ExampleConfig]):
 
 **3 — 今回の呼び出しの並べ替え。** 今回の記録を [1,2,5,6] に並べます。非候補も含み、フレーム番号のない失敗ペアは除外します。
 
-**4 — 注釈。** 候補ファイルと件数の記録後、`aircraft_trail` が extras に尤度・追跡 ID・根拠を追加します。再開時に前回の記録は再構築せず、Ctrl-C では最終解析を省略します。
+**4 — 注釈。** 候補ファイルと件数の記録後、`aircraft_trail` が extras に航空機らしさスコア・追跡 ID・判定根拠を追加します。再開時に前回の記録は再構築せず、Ctrl-C では最終解析を省略します。
 
 | メソッド | 戻り値 / 目的 |
 | --- | --- |
 | `on_file_found(filepath)` | bool。正規化した絶対パスを採用・除外 |
-| `on_image_loaded(InputContext)` | 読み込み・正規化後の更新コンテキスト |
-| `on_detection_complete(result, context)` | 更新した正規化済み DetectionResult |
-| `on_output_saved(OutputResult)` | None。保存省略を含むハンドラーの結果を観測 |
+| `on_image_loaded(InputContext)` | 読み込み・スキーマの正規化後の更新コンテキスト |
+| `on_detection_complete(result, context)` | 更新したスキーマ正規化済み DetectionResult |
+| `on_output_saved(OutputResult)` | None。保存省略を含むハンドラの結果を観測 |
 | `on_batch_results_sorted(list[SortedDetection])` | 同じバッチ内順序の更新リスト（v1.6.10） |
 | `on_all_detections_sorted(list[SortedDetection])` | 全体の画像順の更新リスト（v1.6.10） |
 
 順序付きフックは出力・進捗記録後にメインプロセスで実行します。並列バッチは完了順に到着し、各バッチ内だけをソートします。逐次処理のバッチは1ペアです。最終ソートは今回処理した結果を対象にし、非候補も含めますが、画像インデックスのない失敗は除きます。再開時に以前の結果は再構成せず、Ctrl-C 時は最終分析を省きます。順序付きフックでは保存や候補数を覆そうとせず、`extras` に注釈を付けてください。組み込みの `aircraft_trail` は連続性に注釈を付けて候補判定を変えず、`likelihood_threshold` は現在未使用です。
 
-#### 8.4.2 出力ハンドラーフック（v1.6.4）
+#### 8.4.2 出力ハンドラフック（v1.6.4）
 
 `on_detection_result(context_dict, result, filepath)` は候補保存前に実行します。辞書は画像・ROI 配列を省き、メタデータと実行時設定を含みます。`on_candidate_detected(filename, saved, score, aspect_ratio)` は保存と出力保存フックの後です。現在のパイプラインは `on_batch_complete()` と `on_pipeline_complete()` も呼び、予約メソッドだけではありません。例外にはパイプラインのフックエラー方針を適用します。
 
@@ -334,11 +334,22 @@ hook = HookRegistry.create("aircraft_trail", {})
 
 **1 — インストール済み。** エントリーポイントは `detect_meteors.hook` です。
 
-**2 — ローカル。** `~/.detect_meteors/hook_plugins/*.py` を探索し、名前検索と設定から、選択した順序付きフックのインスタンスを作ります。
+**2 — ローカル。** `~/.detect_meteors/hook_plugins/*.py` を探索し、名前検索と設定から、選択した順序付きフックのインスタンスを生成します。
 
-**3 — 実行時登録とプロセス。** `HookRegistry.register()` はプロセス内で有効です。並列ペアのフックはワーカーごとにインスタンスと状態を持ち、出力・並べ替え結果のフックは主プロセスで動きます。ワーカー探索は実行時登録の継承に依存できません。
+**3 — 実行時登録とプロセス。** `HookRegistry.register()` はプロセス内で有効です。並列ペアのフックはバッチ呼び出しごとにインスタンスと状態を持ち、出力・並べ替え結果のフックはメインプロセスで動きます。ワーカ探索は実行時登録の継承に依存できません。
 
-エントリーポイント（`detect_meteors.hook`）、`~/.detect_meteors/hook_plugins/`、実行時上書きを、他のプラグインと同じ方式で検索します。並列処理では、実行時登録が起動したワーカーへ継承されると期待せず、探索可能なクラスを使ってください。ペア単位フックの状態はワーカー内にあり、最終順序付きフックがメインプロセスへ順序付きの全体像を提供します。
+エントリーポイント（`detect_meteors.hook`）、`~/.detect_meteors/hook_plugins/`、実行時上書きを、他のプラグインと同じ方式で検索します。並列処理では、実行時登録が起動したワーカへ継承されると期待せず、探索可能なクラスを使ってください。ペア処理フックの状態は各バッチ呼び出しの実行プロセス内にあり、最終順序付きフックがメインプロセスへ順序付きの全体像を提供します。
+
+#### 実行プロセスとインスタンスの生存期間（v1.6.11）
+
+| コールバック | 実行プロセス | インスタンスの生存期間 |
+| --- | --- | --- |
+| `on_file_found`、`on_all_detections_sorted` | メイン | 1回の実行内で共有。 |
+| `on_image_loaded`、`on_detection_complete` | 逐次時はメイン、並列時はワーカ | `process_image_batch()` 呼び出しごとに生成し、そのバッチ内で共有。 |
+| `on_output_saved`、`on_batch_results_sorted` | メイン | 1回の実行内で共有。ファイル選別・最終解析のインスタンスとは別。 |
+| 出力ライフサイクルコールバック | メイン | パイプラインが保持する出力ハンドラ。 |
+
+ワーカプロセスが再利用されても、ペア処理フックの状態は別バッチに引き継ぎません。逐次バッチは1ペアです。初期 ROI 選択や自動推定の標本読み込みは画像フックの対象ではありません。フックの構築・設定エラーは `warn` でも `MeteorConfigError` を送出します。
 
 ### 8.6 フックの設定
 
@@ -363,13 +374,15 @@ config = PipelineConfig(
 
 **1 — `raise`（既定）。** 失敗を `MeteorHookError` に包んで伝播させ、処理を停止します。
 
-**2 — `warn`。** 警告を記録して続行します。失敗前の変更は巻き戻しません。この方針はパイプラインのプラグインフックと出力ライフサイクルメソッドに適用します。通知器は自身の通信失敗を捕捉することもありますが、変換・フィルターの失敗は結果の妥当性に影響し得ます。
+**2 — `warn`。** 警告を記録して続行します。失敗前の変更は巻き戻しません。この方針はパイプラインのプラグインフックと出力ライフサイクルメソッドに適用します。通知器は自身の通信失敗を捕捉することもありますが、変換・フィルタの失敗は結果の妥当性に影響し得ます。
 
 `raise` はフック失敗を `MeteorHookError` に包んで伝播し、`warn` は警告して続行します。通知だけのフックは自身で例外を扱うことで結果を保護できます。必須の選別や変換では失敗の省略が結果を無効にすることもあるため、意図して方針を選んでください。`warn` は失敗前にフックが行った変更を巻き戻しません。
 
+v1.6.11 では並列処理の候補保存・`OutputResult` 正規化の失敗について、元の例外を呼び出し元へ伝播するよう修正しました。`save_candidate()` はコールバックではないため、`warn` でも保存失敗を抑制せず、当該候補を処理済みに記録しません。検出器単体の解析・調整ではフックを実行せず、有効な設定があれば明示的な解除を要求します。[[見逃し解析とパラメータ調整|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning (日本語)]] も参照してください。
+
 ### 8.8 フック実装例
 
-この例は設定型を宣言して `DataclassHook` に保存し、可変値の既定を安全に用意しています。ファイル名の選別とライフサイクルのログを行い、外部へ計測値は送信しません。ワーカーからの探索にはフックディレクトリへ保存するか、エントリーポイントを宣言してください。任意の順序付き `extras` を組み込み進捗ライターが自動保存するわけではありません。現在の専用統合は候補詳細の `extras["aircraft"]` を対象にします。
+この例は設定型を宣言して `DataclassHook` に保存し、可変値の既定を安全に用意しています。ファイル名の選別とライフサイクルのログを行い、外部へ計測値は送信しません。ワーカからの探索にはフックディレクトリへ保存するか、エントリーポイントを宣言してください。任意の順序付き `extras` を組み込み進捗ライターが自動保存するわけではありません。現在の専用統合は候補詳細の `extras["aircraft"]` を対象にします。
 
 ```python
 from dataclasses import dataclass, field
@@ -408,7 +421,7 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 
 ### 8.9 設計上の選択のまとめ
 
-独立プラグインのフックとハンドラーメソッドを分け、共通の方法で解決し、エラーの扱いを設定し、変換の戻り値契約を保ち、プロセスと状態の所在を明示します。保存後の順序付き分析は時間的な文脈を提供しますが、ペアごとの候補調整とはできることが異なります。
+独立プラグインのフックとハンドラメソッドを分け、共通の方法で解決し、エラーの扱いを設定し、変換の戻り値契約を保ち、プロセスと状態の所在を明示します。保存後の順序付き分析は時間的な文脈を提供しますが、ペアごとの候補調整とはできることが異なります。
 
 <a id="section-9"></a>
 
@@ -428,14 +441,14 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 
 ### 関連文書
 
-- [[技術処理の概要|Technical Processing Overview (日本語)]]
-- [[プラグインシステムの構成|Technical Processing Overview Plugin System Architecture (日本語)]]
+- [[画像処理アルゴリズム概説|Technical Processing Overview (日本語)]]
+- [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/7625b0a/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
-- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/7625b0a/docs/RELEASE_NOTES_1.6_ja.md)
-- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/schema.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/pipeline.py)
-- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/hooks/base.py)
+- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
+- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.6_ja.md)
+- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/schema.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/pipeline.py)
+- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/hooks/base.py)
 
 ### PLUGIN_AUTHOR_GUIDE のフック説明
 
@@ -450,9 +463,9 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 
 ## 文書の版
 
-確認版: 2026-10-06、ソフトウェア1.6.10。
+確認版: 2026-11-07、ソフトウェア1.6.11。
 
-前のページ: [[プラグインシステムの構成|Technical Processing Overview Plugin System Architecture (日本語)]]
+前のページ: [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]
 
 ### 改訂履歴
 
@@ -460,7 +473,8 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 | --- | --- |
 | 2025-12 | 検出器契約と初期フックの概要 |
 | 2026-10-06 | ソース照合、契約・例の修正、順序付きフック、日本語版 |
+| 2026-11-07 | 1.6.11 の保存例外、インスタンス生存期間、解析の適用範囲、日英用語の統一 |
 
 ---
 
-最終確認: 2026-10-06 · 対象ソフトウェア: 1.6.10
+最終確認: 2026-11-07 · 対象ソフトウェア: 1.6.11

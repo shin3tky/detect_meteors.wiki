@@ -1,16 +1,18 @@
-# 技術処理の概要: プラグインシステムの構成
+# 画像処理アルゴリズム概説: プラグインアーキテクチャ
 
 [[English|Technical Processing Overview Plugin System Architecture]]
 
-このページは v1.6.10（ソース: `7625b0a`）に照らして確認した、英語修正版の日本語訳です。各節に記した導入バージョンは履歴を表します。
+このページは v1.6.11（ソースタグ: `1.6.11`）の実装に基づく技術解説です。各節に記した導入バージョンは履歴を表します。
 
-図は模式的なイラストです。図中の番号に対応する説明に、処理・正確な値・適用条件を示します。
+用語と記号は [[技術用語集|Technical Terminology (日本語)]] に従います。コード識別子と既存ページの URL は従来の表記を保持します。
+
+図は処理を概念的に示す模式図です。各番号に対応する本文で、演算、数値、適用条件を定義します。
 
 ## プラグイン構成と国際化
 
 ### 概要
 
-v1.5.6〜1.5.13で、モジュール化したプラグイン、型の改善、ABC ベースのインターフェース、レジストリ、診断、翻訳を導入しました。ここでは導入時期を記録しながら、コード例には現行1.6.10の契約を使います。古いタプルや配列を返す例を、新しいプラグイン API としてコピーしないでください。[[技術処理の概要|Technical Processing Overview (日本語)]] も参照してください。
+v1.5.6〜1.5.13で、モジュール化したプラグイン、型の改善、ABC ベースのインターフェース、レジストリ、診断、翻訳を導入しました。ここでは導入時期を記録しながら、コード例には現行1.6.11の契約を使います。古いタプルや配列を返す例を、新しいプラグイン API としてコピーしないでください。[[画像処理アルゴリズム概説|Technical Processing Overview (日本語)]] も参照してください。
 
 ## 1. はじめに
 
@@ -29,7 +31,7 @@ v1.5.6〜1.5.13で、モジュール化したプラグイン、型の改善、AB
 
 ### 1.2 文書の範囲
 
-このページはプラグインの種類、設定、探索、レジストリ、エラー報告、翻訳を対象にします。検出器の入力・結果契約とパイプラインフックは [[フックシステムの構成|Technical Processing Overview Hook System Architecture (日本語)]] で説明します。
+このページはプラグインの種類、設定、探索、レジストリ、エラー報告、翻訳を対象にします。検出器の入力・結果契約とパイプラインフックは [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]] で説明します。
 
 ### 1.3 構成
 
@@ -37,15 +39,15 @@ v1.5.6〜1.5.13で、モジュール化したプラグイン、型の改善、AB
 
 **図1. プラグインのクラス・レジストリ・契約**
 
-**1 — 入力。** `BaseInputLoader.load(filepath)` が `InputContext` を返します。`LoaderRegistry` がローダーを選び、標準は `raw` です。
+**1 — 入力。** `BaseInputLoader.load(filepath)` が `InputContext` を返します。`LoaderRegistry` がローダを選び、標準は `raw` です。
 
 **2 — 検出。** `BaseDetector.detect(context)` が `DetectionResult` を返します。`DetectorRegistry` が検出器を選び、標準は `hough` です。
 
-**3 — 出力。** `BaseOutputHandler.save_candidate(...)` が `OutputResult` を返します。`OutputHandlerRegistry` がハンドラーを選び、標準は `file` です。
+**3 — 出力。** `BaseOutputHandler.save_candidate(...)` が `OutputResult` を返します。`OutputHandlerRegistry` がハンドラを選び、標準は `file` です。
 
 組み込み、名前順のエントリーポイント、ファイル名順のローカルファイルを探索します。実行時登録による名前検索の上書きは、そのプロセス内だけで有効です。`MeteorDetectionPipeline` が名前付きプラグインとバージョン付き契約を調整します。
 
-**図の補足.** レジストリによるプラグインの選択。フックは `HookRegistry` を使う別の拡張カテゴリです。
+**図の補足。** レジストリによるプラグインの選択。フックは `HookRegistry` を使う別の拡張カテゴリです。
 
 ## 2. プラグイン設計（v1.5.6）
 
@@ -59,7 +61,7 @@ v1.5.6〜1.5.13で、モジュール化したプラグイン、型の改善、AB
 
 **図2. 組み込み実装と拡張例**
 
-**1 — 入力。** 組み込みは `RawImageLoader`（`raw`）です。FITS・処理済み画像・動画由来ファイルは拡張例で、形式・メタデータ・設定の意味を各ローダーが定めます。
+**1 — 入力。** 組み込みは `RawImageLoader`（`raw`）です。FITS・処理済み画像・動画由来ファイルは拡張例で、形式・メタデータ・設定の意味を各ローダが定めます。
 
 **2 — 検出。** 組み込みは `HoughDetector`（`hough`）と `SimpleThresholdDetector` です。学習モデル・テンプレート・時系列解析は拡張例で、画像配置とスコアの意味は検出器ごとに異なります。
 
@@ -69,13 +71,13 @@ v1.5.6〜1.5.13で、モジュール化したプラグイン、型の改善、AB
 
 ### 2.3 探索の仕組み
 
-探索はクラスのキャッシュを作り、解決は名前でクラスを選び、生成は設定を渡してインスタンスを作ります。それぞれ別の操作です。
+探索は利用可能なクラスのキャッシュを構築します。名前解決は名前に対応するクラスの選択、インスタンス生成は設定を渡したオブジェクトの構築を指し、それぞれ異なる操作です。
 
 #### 探索順
 
-![図3. 決まった探索順: 最初の有効な名前を採用](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-36.png)
+![図3. 決まった探索順: 同名クラスでは最初の有効な実装を採用](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-36.png)
 
-**図3. 決まった探索順: 最初の有効な名前を採用**
+**図3. 決まった探索順: 同名クラスでは最初の有効な実装を採用**
 
 **1 — 組み込み。** `raw`・`hough`・`simple_threshold`・`file` を最初に探索します。
 
@@ -87,11 +89,11 @@ v1.5.6〜1.5.13で、モジュール化したプラグイン、型の改善、AB
 
 組み込み → 名前順のエントリーポイント → ファイル名順のローカル `.py` の順です。後から見つかった重複名は警告して無視します。エントリーポイント群は `detect_meteors.input`、`detect_meteors.detector`、`detect_meteors.output`、ローカルディレクトリは `~/.detect_meteors/input_plugins`、`detector_plugins`、`output_plugins` です。クラスはカテゴリの継承と名前の契約を満たす必要があり、任意の `plugin_name` 属性だけでは不十分です。
 
-#### 解決の優先順位
+#### 名前解決の優先順位
 
-![図4. 名前の解決では実行時登録を別に優先](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-37.png)
+![図4. 名前解決では実行時登録を別に優先](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-37.png)
 
-**図4. 名前の解決では実行時登録を別に優先**
+**図4. 名前解決では実行時登録を別に優先**
 
 **1 — 正規化。** `Registry.get(name)` が名前を小文字にします。
 
@@ -99,11 +101,11 @@ v1.5.6〜1.5.13で、モジュール化したプラグイン、型の改善、AB
 
 **3 — 探索済みクラス。** なければ探索済みクラスを返すか、利用可能名を含む `KeyError` を送出します。
 
-**4 — 構築。** `Registry.create(name, config)` がクラスの解決・設定の変換・インスタンスの構築を行います。
+**4 — 構築。** `Registry.create(name, config)` がクラスの名前解決・設定の変換・インスタンスの構築を行います。
 
-`Registry.get()` は実行時登録を先に確認し、その後に探索済みプラグインを確認します。実行時登録は探索済みの同名実装を上書きでき、プロセス内だけに有効です。起動されたワーカーで確実に取得するには、エントリーポイントかローカルプラグインファイルを使います。
+`Registry.get()` は実行時登録を先に確認し、その後に探索済みプラグインを確認します。実行時登録は探索済みの同名実装を上書きでき、プロセス内だけに有効です。起動されたワーカで確実に取得するには、エントリーポイントかローカルプラグインファイルを使います。
 
-## 3. 入力ローダーのプラグイン
+## 3. 入力ローダのプラグイン
 
 ### 3.1 インターフェース
 
@@ -111,11 +113,11 @@ v1.5.6〜1.5.13で、モジュール化したプラグイン、型の改善、AB
 
 ### 3.2 RawImageLoader（標準）
 
-標準ローダーは RAW モザイクを2×2平均して `uint16` 画像にし、パス、メタデータ、ローダー情報とともに返します。任意の正規化を指定すると [0,1] の `float32` を返します。RAW の対応は LibRaw とファイルの内容に依存し、拡張子が一覧にあっても、すべての機種や CFA 配列に対応する保証はありません。
+標準ローダは RAW モザイクを2×2平均して `uint16` 画像にし、パス、メタデータ、ローダ情報とともに返します。画素値の正規化を指定すると [0,1] の `float32` を返します。RAW の対応は LibRaw とファイルの内容に依存し、拡張子が一覧にあっても、すべての機種や CFA 配列に対応する保証はありません。
 
-### 3.3 独自ローダーの作成
+### 3.3 独自ローダの作成
 
-この例は追加依存の Astropy を必要とし、現在の契約を返します。FITS ファイルを閉じる前にデータをコピーします。新しい形式に対して画素範囲、ROI の形、ファイル収集、検出閾値を設定する必要があり、ローダーを追加するだけで CLI が任意の拡張子を収集するわけではありません。
+この例は追加依存の Astropy を必要とし、現在の契約を返します。FITS ファイルを閉じる前にデータをコピーします。新しい形式に対して画素範囲、ROI の形、ファイル収集、検出閾値を設定する必要があり、ローダを追加するだけで CLI が任意の拡張子を収集するわけではありません。
 
 ```python
 from dataclasses import dataclass
@@ -151,13 +153,15 @@ class FITSLoader(DataclassInputLoader[FITSLoaderConfig]):
 
 ### 4.2 HoughDetector（標準）
 
-標準検出器は、差分、二値化、ROI マスク、オープニング、マスク全体のハフスコア、輪郭選別の順に処理し、診断情報と任意の候補デバッグ画像を返します。正確な採用条件は [[技術処理の概要|Technical Processing Overview (日本語)]] を参照してください。
+標準検出器は、差分、二値化、ROI マスク、オープニング、マスク全体のハフ線分スコア、輪郭選別の順に処理し、診断情報と任意の候補デバッグ画像を返します。正確な採用条件は [[画像処理アルゴリズム概説|Technical Processing Overview (日本語)]] を参照してください。
+
+v1.6.11 の `HoughDetector.analyze()` と `HoughAnalysis.evaluate()` は、組み込み Hough 検出器固有の解析 API です。`BaseDetector` に新しい抽象メソッドを要求する変更ではなく、他の検出器が解析・調整に自動対応するわけではありません。詳細は [[見逃し解析とパラメータ調整|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning (日本語)]] を参照してください。
 
 ### 4.3 独自検出器の作成
 
-独自検出器は空でない `plugin_name`、対応する `ConfigType`、両方の抽象メソッドを宣言します。学習検出器は信頼度を自分のスコアとして返せますが、利用側がハフ線長と比較可能だと仮定してはいけません。モデル読み込み、テンソル配置、正規化、重み、推論の依存関係はプラグインの責務です。現行契約の実行可能な例は [[フックシステムの構成|Technical Processing Overview Hook System Architecture (日本語)]] の第7節にあります。
+独自検出器は空でない `plugin_name`、対応する `ConfigType`、両方の抽象メソッドを宣言します。学習検出器は信頼度を自分のスコアとして返せますが、利用側がハフ線分長と比較可能だと仮定してはいけません。モデル読み込み、テンソル配置、正規化、重み、推論の依存関係はプラグインの責務です。現行契約の実行可能な例は [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]] の第7節にあります。
 
-## 5. 出力ハンドラーのプラグイン
+## 5. 出力ハンドラのプラグイン
 
 ### 5.1 インターフェース
 
@@ -165,11 +169,11 @@ class FITSLoader(DataclassInputLoader[FITSLoaderConfig]):
 
 ### 5.2 FileOutputHandler（標準）
 
-ファイルハンドラーは元の候補ファイルをコピーし、必要なら ROI を重ねたデバッグ画像を保存します。上書きが無効なら既存ファイルを省略できます。結果は `saved`、`output_path`、`debug_path` を分けて持ち、dataclass 自体の真偽を保存フラグとして使ってはいけません。進捗 JSON は別に `ProgressManager` が管理します。
+ファイルハンドラは元の候補ファイルをコピーし、必要なら ROI を重ねたデバッグ画像を保存します。上書きが無効なら既存ファイルを省略できます。結果は `saved`、`output_path`、`debug_path` を分けて持ち、dataclass 自体の真偽を保存フラグとして使ってはいけません。進捗 JSON は別に `ProgressManager` が管理します。
 
-### 5.3 独自ハンドラーの作成
+### 5.3 独自ハンドラの作成
 
-ファイルハンドラーを継承すれば、両方の保存メソッドと `FileOutputConfig` を保持できます。この例は永続化を変えずにログを追加します。外部通知も同じライフサイクルメソッドで実装できますが、通信エラーは自身で処理してください。この例は外部通知サービスを有効にしません。
+ファイルハンドラを継承すれば、両方の保存メソッドと `FileOutputConfig` を保持できます。この例は永続化を変えずにログを追加します。外部通知も同じライフサイクルメソッドで実装できますが、通信エラーは自身で処理してください。この例は外部通知サービスを有効にしません。
 
 ```python
 import logging
@@ -193,7 +197,7 @@ class LoggingFileHandler(FileOutputHandler):
 
 ### 6.1 TypedDict の導入（v1.5.7）
 
-TypedDict は静的型検査器に辞書のキーを記述します。実行時にインスタンスを検証するものではありません。過去の TypedDict 例と、dataclass である現在の `DetectionResult` は区別してください。現在の契約は名前付き属性、既定値、メソッド、スキーマバージョンを持ちます。
+TypedDict は静的型検査器に辞書のキーと値の型を記述します。実行時にインスタンスを検証するものではありません。過去の TypedDict 例と、dataclass である現在の `DetectionResult` は区別してください。現在の契約は名前で参照可能な属性、既定値、メソッド、スキーマバージョンを持ちます。
 
 ### 6.2 Protocol から ABC への移行（v1.5.10）
 
@@ -203,7 +207,7 @@ TypedDict は静的型検査器に辞書のキーを記述します。実行時�
 
 **1 — Protocol。** 継承を要求せず、メソッド・属性の一致で構造的互換性を表します。メソッドや既定動作も定義でき、`@runtime_checkable` の実行時検査には限界があります。
 
-**2 — ABC。** 本プロジェクトは明示的な継承と抽象メソッドの実装を要求します。未実装ならインスタンスを作れず、既定メソッドは共有でき、レジストリはサブクラスを検査します。両者とも静的ツールを支援しますが、全データフィールドを検証するわけではありません。
+**2 — ABC。** 本プロジェクトは明示的な継承と抽象メソッドの実装を要求します。未実装ならインスタンスを生成できず、既定メソッドは共有でき、レジストリはサブクラスを検査します。両者とも静的ツールを支援しますが、全データフィールドを検証するわけではありません。
 
 Protocol は構造上の互換性を記述し、ABC は明示的な継承を要求して、抽象メソッドが未実装のクラスの生成を防ぎます。どちらもメソッドと既定実装を持てて、`@runtime_checkable` の Protocol には限定的な実行時検査もあります。IDE 支援も ABC だけの機能ではありません。このプロジェクトは探索とプラグイン検証を明示するため、ABC の継承を確認します。
 
@@ -299,11 +303,11 @@ ui:
     summary: "{count, plural, =0 {完了！抽出された候補はありませんでした} other {完了！候補を # 件抽出しました}}"
 ```
 
-カタログは `meteor_core/locales/<locale>/messages.yaml` にあります。軽量フォーマッターがプロジェクトで使う ICU 形式の複数形・プレースホルダーの一部に対応し、完全な ICU MessageFormat エンジンではありません。翻訳ではキーと埋め込み項目を保持してください。
+カタログは `meteor_core/locales/<locale>/messages.yaml` にあります。軽量フォーマッタがプロジェクトで使う ICU 形式の複数形・プレースホルダーの一部に対応し、完全な ICU MessageFormat エンジンではありません。翻訳ではキーと埋め込み項目を保持してください。
 
 ### 9.4 新しい言語の追加
 
-`meteor_core/locales/<language>/__init__.py` と `messages.yaml` を作り、英語のキーを基に翻訳して `--locale <language>` で確認します。パッケージへの同梱と複数形の動作も確認してください。カタログの追加だけで、全言語の CLDR 複数形カテゴリがフォーマッターへ追加されるわけではありません。未翻訳キーは英語へフォールバックします。
+`meteor_core/locales/<language>/__init__.py` と `messages.yaml` を作り、英語のキーを基に翻訳して `--locale <language>` で確認します。パッケージへの同梱と複数形の動作も確認してください。カタログの追加だけで、全言語の CLDR 複数形カテゴリがフォーマッタへ追加されるわけではありません。未翻訳キーは英語へフォールバックします。
 
 ### 9.5 API の使用
 
@@ -324,7 +328,7 @@ API を直接使う場合は目的のロケールを明示します。同じキ�
 
 ### プラグイン開発
 
-- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/7625b0a/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
+- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
 - [Python Packaging のエントリーポイント仕様](https://packaging.python.org/en/latest/specifications/entry-points/)
 
 ### 型システム
@@ -335,25 +339,25 @@ API を直接使う場合は目的のロケールを明示します。同じキ�
 
 ### 国際化
 
-- [meteor_core/i18n.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/i18n.py)
+- [meteor_core/i18n.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/i18n.py)
 - [ICU MessageFormat の参考資料](https://unicode-org.github.io/icu/userguide/format_parse/messages/) — より広い仕様であり、プロジェクトの実装はその一部です。
 
 ### 関連文書
 
-- [[技術処理の概要|Technical Processing Overview (日本語)]]
+- [[画像処理アルゴリズム概説|Technical Processing Overview (日本語)]]
 - [[パラメータの自動推定（経験則）|Technical Processing Overview Auto‐Parameter Estimation (Empirical) (日本語)]]
-- [[物理モデルに基づく最適化（NPF ルール）|Technical Processing Overview Physics‐Based Optimization (NPF Rule) (日本語)]]
-- [[センサーと光学系への対応|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]]
-- [[フックシステムの構成|Technical Processing Overview Hook System Architecture (日本語)]]
+- [[撮影メタデータに基づくパラメータ推定（NPF ルール）|Technical Processing Overview Physics‐Based Optimization (NPF Rule) (日本語)]]
+- [[センサと光学系への対応|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]]
+- [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]]
 
 ## 文書の版
 
-確認版: 2026-10-06、ソフトウェア1.6.10。
+確認版: 2026-11-07、ソフトウェア1.6.11。
 
-前のページ: [[センサーと光学系への対応|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]]
+前のページ: [[センサと光学系への対応|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]]
 
-次のページ: [[フックシステムの構成|Technical Processing Overview Hook System Architecture (日本語)]]
+次のページ: [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]]
 
 ---
 
-最終確認: 2026-10-06 · 対象ソフトウェア: 1.6.10
+最終確認: 2026-11-07 · 対象ソフトウェア: 1.6.11

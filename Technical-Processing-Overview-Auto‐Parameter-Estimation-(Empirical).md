@@ -1,16 +1,16 @@
-# Technical Processing Overview: Auto-Parameter Estimation (Empirical)
+# Technical Processing Overview: Automatic Parameter Estimation (Empirical)
 
 [[日本語|Technical Processing Overview Auto‐Parameter Estimation (Empirical) (日本語)]]
 
-
+Terminology and notation follow the [[Technical Terminology|Technical Terminology]] page. Code identifiers and existing page URLs retain their spelling.
 
 Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
 
-## Auto-Parameter Estimation Extensions
+## Automatic Parameter Estimation Extensions
 
 ### Abstract
 
-Version 1.3 extended image-based estimation to contour area and line score. The functions remain the fallback when the CLI cannot obtain the metadata needed to compute an NPF recommendation. They supply initial settings from sample differences, bright-contour sizes, and image dimensions. This page distinguishes implemented heuristics from general physical laws. For the full pipeline, see [[Technical Processing Overview|Technical Processing Overview]].
+Version 1.3 extended image-based estimation to contour area and Hough segment-length score. The functions remain the fallback when the CLI cannot obtain the metadata needed to compute an NPF recommendation. They supply initial settings from sample differences, bright-region contour sizes, and image dimensions. This page distinguishes implemented heuristics from general physical laws. For the full pipeline, see [[Technical Processing Overview|Technical Processing Overview]].
 
 ## 1. Introduction
 
@@ -26,7 +26,7 @@ Manual tuning can require repeated runs. Image-based estimates give a reproducib
 
 **1 — Noise.** Use up to 5 files and adjacent differences. Take the minimum of P98, mean + 1.5×SD, and 3×median, then clip to [3,18] for `diff_threshold`.
 
-**2 — Bright contours.** Use up to 3 files and ROI brightness P98; select areas [2,100], double their area P75, apply the floor 10 and clip [8,50] for `min_area`.
+**2 — Bright-region contours.** Use up to 3 files and the 98th percentile of ROI pixel values; select areas [2,100], double their area P75, apply the floor 10 and clip [8,50] for `min_area`.
 
 **3 — Geometry.** Binned-image diagonal ×0.025, optionally scaled by f/50, is clipped to [40,150] for `min_line_score`. These independent estimators produce starting parameters.
 
@@ -40,7 +40,7 @@ Lower thresholds favor sensitivity but may increase false positives. Percentiles
 
 ### 2.1 Purpose
 
-`min_area` is a strict lower bound on contour polygon area in binned-image pixels². Small structures are rejected. Bright contours in sample images act as a size reference; the routine does not verify that every sampled contour is a star or that every meteor is larger than those contours.
+`min_area` is a strict lower bound on contour polygon area in binned-image pixels². Small structures are rejected. Bright-region contours in sample images act as a size reference; the routine does not verify that every sampled contour is a star or that every meteor is larger than those contours.
 
 ### 2.2 Algorithm Overview
 
@@ -50,13 +50,13 @@ Lower thresholds favor sensitivity but may increase false positives. Percentiles
 
 **1 — Samples.** Load up to 3 files and skip failed loads.
 
-**2 — Foreground.** With at least 100 ROI pixels, use brightness P98, threshold to a `uint8` mask, AND with ROI and find external contours.
+**2 — Foreground.** With at least 100 ROI pixels, use the 98th percentile of pixel values, threshold to a `uint8` mask, AND with ROI and find external contours.
 
 **3 — Reference set.** Keep `2 <= contourArea <= 100` pixels². Fewer than 10 retained contours return the default 10.
 
 **4 — Estimate.** Otherwise compute `max(int(2 × P75), 10)`, clip to [8,50], and use it as `min_area`.
 
-Load up to three files → determine ROI brightness P98 → threshold the full image and apply ROI → extract external contours → retain areas in [2, 100] → require at least ten retained contours → compute twice P75 → enforce default floor 10 → clamp to [8, 50].
+Load up to three files → determine the 98th percentile of ROI pixel values → threshold the full image and apply ROI → extract external contours → retain areas in [2, 100] → require at least ten retained contours → compute twice P75 → enforce default floor 10 → clamp to [8, 50].
 
 **Diagram notes.** The area-estimation sequence. `diff_threshold` is accepted by the function signature but is not used in the current calculation.
 
@@ -91,9 +91,9 @@ def estimate_area_from_loaded_samples(samples, roi_mask):
 
 ### 2.4 Design Decisions
 
-#### 2.4.1 Star Detection Threshold (98 th Percentile)
+#### 2.4.1 Bright-Region Threshold (98th Percentile)
 
-The ROI’s 98 th brightness percentile selects a bright tail of the sampled image. It avoids choosing a fixed intensity for all cameras, but saturation, light pollution, and clouds can alter the selected contours. It is not the frame-difference threshold.
+The ROI’s 98th percentile of pixel values selects a bright tail of the sampled image. It avoids choosing a fixed intensity for all cameras, but saturation, light pollution, and clouds can alter the selected contours. It is not the frame-difference threshold.
 
 #### 2.4.2 Size Filtering (2-100 pixels²)
 
@@ -109,15 +109,15 @@ The ROI’s 98 th brightness percentile selects a bright tail of the sampled ima
 
 Contours below 2 or above 100 pixels² are omitted from size statistics. This suppresses tiny and large structures; it does not prove that the remaining objects are stars. A contour area is not interchangeable with a count of bright pixels.
 
-#### 2.4.3 75 th Percentile × 2.0 Formula
+#### 2.4.3 75th Percentile × 2.0 Formula
 
 $$
 A_{min}=\mathrm{clip}(\max(\lfloor 2P_{75}\rfloor,10),8,50).
 $$
 
-P75 represents the larger portion of selected contours; twice that value sets a conservative size filter. Neither the percentile nor the multiplier is a physical constant. An idealized swept point-spread footprint has area roughly $\pi r^2+Lw$, but brightness thresholding and opening determine the measured contour, so this expression cannot guarantee a 2× area ratio.
+P75 is the 75th percentile of the selected contour-area distribution; twice that value supplies the area-threshold reference. Neither the percentile nor the multiplier is a physical constant. An idealized swept point-spread footprint has area roughly $\pi r^2+Lw$, but pixel-value thresholding and opening determine the measured contour, so this expression cannot guarantee a 2× area ratio.
 
-### 2.5 Statistical Validation
+### 2.5 Numerical Example
 
 ![Figure 4. Area arithmetic: illustrative P75, not an accuracy benchmark](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-18.png)
 
@@ -129,19 +129,19 @@ P75 represents the larger portion of selected contours; twice that value sets a 
 
 **3 — Range guard.** `clip(10, 8, 50) = 10`; with the default floor, P75 below 5 still produces at least 10.
 
-For an illustrative P75 area of 5 pixels², twice P75 is 10, the default floor remains 10, and clamping leaves 10. Smaller P75 values still produce at least 10 with the current default. This arithmetic example is not a labeled-data accuracy evaluation. Historical counts of sampled stars and “2/2” detections require traceable data and settings before they can support a validation claim.
+For an illustrative P75 area of 5 pixels², twice P75 is 10, the default floor remains 10, and clamping leaves 10. Smaller P75 values still produce at least 10 with the current default. This arithmetic example is not a labeled-data accuracy evaluation. Detection-performance evaluation requires labeled data with traceable provenance and settings.
 
 ## 3. Automatic min_line_score Estimation
 
 ### 3.1 Purpose
 
-The line-score threshold limits acceptance based on summed Hough segment lengths. Image diagonal supplies a resolution-dependent starting scale. Focal-length scaling is an optional heuristic; because the score can include overlapping lines, it is not a direct measurement of one meteor’s length.
+The Hough segment-length score threshold limits acceptance based on summed Hough segment lengths. Image diagonal supplies a resolution-dependent starting scale. Focal-length scaling is an optional heuristic; because the score can include overlapping lines, it is not a direct measurement of one meteor’s length.
 
 ### 3.2 Algorithm Overview
 
-![Figure 5. Image geometry to line-score threshold](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-19.png)
+![Figure 5. Image geometry to Hough segment-length score threshold](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-19.png)
 
-**Figure 5. Image geometry to line-score threshold**
+**Figure 5. Image geometry to Hough segment-length score threshold**
 
 **1 — Geometry.** Binned W=2620 px and H=1956 px give `D = sqrt(W² + H²) = 3269.61 px`.
 
@@ -219,17 +219,17 @@ A floor of 40 prevents the geometry estimate from becoming arbitrarily small. It
 
 A ceiling of 150 prevents large images or focal-length factors from producing arbitrarily high thresholds. These bounds are tuning safeguards, not proven optical detection limits.
 
-### 3.6 Real-World Validation
+### 3.6 Numerical Example and Evaluation Limits
 
-For 2620×1956, the unadjusted result is 81.74. Supplying 24 mm gives 39.24 before clamping and 40.0 after it. A line score of 114.4 or 126.8 exceeds either value, but score alone does not prove acceptance: a contour must also pass area and aspect-ratio tests. Use labeled samples to evaluate missed events and false candidates separately.
+For 2620×1956, the unadjusted result is 81.74. Supplying 24 mm gives 39.24 before clamping and 40.0 after it. A Hough segment-length score of 114.4 or 126.8 exceeds either value, but score alone does not prove acceptance: a contour must also pass area and aspect-ratio tests. Use labeled samples to evaluate missed events and false candidates separately.
 
 ## 4. Focal Length Support
 
 ### 4.1 Command-Line Interface
 
 ```bash
-python detect_meteors_cli.py --auto-params
-python detect_meteors_cli.py --auto-params --focal-length 24
+uv run detect-meteors --auto-params
+uv run detect-meteors --auto-params --focal-length 24
 ```
 
 The second command supplies 24 mm equivalent focal length. When an NPF recommendation can be computed, it affects the metadata-based path instead of forcing the geometry estimator.
@@ -240,17 +240,17 @@ The second command supplies 24 mm equivalent focal length. When an NPF recommend
 
 **Figure 7. Where focal length affects parameter estimates**
 
-**1 — Empirical path.** `--focal-length` is in 35mm-equivalent mm. Only line score changes directly with f through diagonal×f/50; difference threshold and minimum area come from sampled images.
+**1 — Empirical path.** `--focal-length` is in 35mm-equivalent mm. Only Hough segment-length score changes directly with f through diagonal×f/50; difference threshold and minimum area come from sampled images.
 
 **2 — NPF/metadata path.** Focal length can affect all three estimates through ISO/exposure/overshoot, trail/focal/overshoot, and trail/focal/exposure heuristics.
 
-Within the empirical fallback, focal length directly changes only `min_line_score`; `diff_threshold` uses sampled differences and `min_area` uses sampled bright contours. In the NPF branch, focal length can affect all three settings. The two branches should not be conflated.
+Within the empirical fallback, focal length directly changes only `min_line_score`; `diff_threshold` uses sampled differences and `min_area` uses sampled bright-region contours. In the NPF branch, focal length can affect all three settings. The two branches should not be conflated.
 
 ### 4.3 Expected Behavior by Lens Type
 
-Wide-angle factors lower the line-score estimate, subject to the floor. Telephoto factors raise it, subject to the ceiling. Actual usefulness depends on resolution, field position, motion direction, brightness, and Hough segmentation; these factors do not predict every trail.
+Wide-angle factors lower the Hough segment-length score estimate, subject to the floor. Telephoto factors raise it, subject to the ceiling. Actual usefulness depends on resolution, field position, motion direction, brightness, and Hough segmentation; these factors do not predict every trail.
 
-## 5. Path to Physics-Based Optimization
+## 5. Path to Metadata-Informed Parameter Estimation
 
 ### 5.1 Limitations of Image-Based Estimation
 
@@ -266,7 +266,7 @@ Metadata makes the optical setup explicit and permits exposure/trail heuristics.
 
 **Figure 8. Estimation evolution and the fallback that remains**
 
-**1 — v1.3.** Sample differences, bright-contour sizes and binned geometry plus manual focal value supply image-based estimates.
+**1 — v1.3.** Sample differences, bright-region contour sizes and binned geometry plus manual focal value supply image-based estimates.
 
 **2 — v1.4.** EXIF, NPF recommendations and a star-trail proxy introduce ISO/exposure/focal/overshoot heuristics.
 
@@ -274,22 +274,26 @@ Metadata makes the optical setup explicit and permits exposure/trail heuristics.
 
 **4 — Current behavior.** Without an NPF recommendation, retain the image-based fallback. Estimated settings remain starting values requiring image review.
 
-v1.4 added EXIF extraction, NPF assessment, star-trail estimates, and metadata-based threshold heuristics. v1.5 added sensor presets and fisheye estimate adjustments. The empirical estimators remain available as fallback. See [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] and [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]].
+v1.4 added EXIF extraction, NPF assessment, star-trail estimates, and metadata-based threshold heuristics. v1.5 added sensor presets and fisheye estimate adjustments. The empirical estimators remain available as fallback. See [[Metadata-Informed Parameter Estimation (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]] and [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]].
+
+### 5.4 Startup Estimation and Retrospective Tuning (v1.6.11)
+
+The `--auto-params` path on this page estimates initial settings. The separate v1.6.11 `--tune-params` workflow derives decision-threshold proposals from a missed pair's measurements and optionally remeasures a finite grid. Reproduce original settings and ROI, then inspect sequence effects and search truncation before selecting a configuration. See [[Missed-Meteor Analysis and Parameter Tuning|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning]].
 
 ## 6. Summary
 
-Area estimation uses selected bright-contour sizes with P75×2, a default floor, and range limits. Line-score estimation uses image diagonal×0.025, optional focal scaling, and [40, 150] limits. These are reproducible starting heuristics with known assumptions, rather than validated physical predictions of meteor size.
+Area estimation uses selected bright-region contour sizes with P75×2, a default floor, and range limits. Hough segment-length score estimation uses image diagonal×0.025, optional focal scaling, and [40, 150] limits. These are reproducible starting heuristics with known assumptions, rather than validated physical predictions of meteor size.
 
 ## References
 
 ### Internal Documents
 
 - [[Technical Processing Overview|Technical Processing Overview]]
-- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+- [[Metadata-Informed Parameter Estimation (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 - [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
 
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/pipeline.py)
-- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/detect_meteors_cli.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/pipeline.py)
+- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/detect_meteors_cli.py)
 
 ### Technical Background
 
@@ -298,4 +302,4 @@ Area estimation uses selected bright-contour sizes with P75×2, a default floor,
 
 ---
 
-Last reviewed: 2026-10-06 · Software version: 1.6.10
+Last reviewed: 2026-11-07 · Software version: 1.6.11

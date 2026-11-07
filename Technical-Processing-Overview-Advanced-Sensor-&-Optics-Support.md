@@ -2,11 +2,11 @@
 
 [[日本語|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]]
 
-
+Terminology and notation follow the [[Technical Terminology|Technical Terminology]] page. Code identifiers and existing page URLs retain their spelling.
 
 Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
 
-## Sensor Type Presets and Fisheye Lens Correction
+## Sensor Type Presets and Fisheye Parameter-Estimate Adjustment
 
 ### Abstract
 
@@ -50,7 +50,7 @@ Entering sensor width, crop factor, and pitch separately is verbose and makes in
 ### 2.2 Solution: Unified Presets
 
 ```bash
-python detect_meteors_cli.py --auto-params --sensor-type MFT
+uv run detect-meteors --auto-params --sensor-type MFT
 ```
 
 This sets crop factor 2.0, width 17.3 mm, and pitch 3.7 μm unless overridden. It supplies no focal length or aperture.
@@ -93,7 +93,7 @@ Individual CLI sensor values take precedence over preset values; without either,
 ### 2.6 Listing Available Presets
 
 ```bash
-python detect_meteors_cli.py --list-sensor-types --locale ja
+uv run detect-meteors --list-sensor-types --locale ja
 ```
 
 The displayed values come from `SENSOR_PRESETS`; consult the command for exact labels and aliases rather than treating a historical screenshot as the current list.
@@ -151,14 +151,14 @@ Warn when a manual width or pitch differs substantially from the chosen preset. 
 ### 4.2 Problem Scenario
 
 ```bash
-python detect_meteors_cli.py --auto-params --sensor-type MFT --sensor-width 23.5
+uv run detect-meteors --auto-params --sensor-type MFT --sensor-width 23.5
 ```
 
 The width differs by about 35.8% from 17.3 mm and triggers a warning. The value is still used. A supplied preset pitch remains 3.7 μm unless overridden separately.
 
 ### 4.3 Validation Algorithm
 
-For each supplied override, deviation is $|v-v_{\mathrm{preset}}|/v_{\mathrm{preset}}$. Sensor width warns when deviation is **greater than**30%; pitch warns when it is **greater than**50%. Exact equality does not trigger the deviation warning. No selected preset means no comparison of this kind.
+For each supplied override, deviation is $|v-v_{\mathrm{preset}}|/v_{\mathrm{preset}}$. Sensor width warns when deviation is **greater than** 30%; pitch warns when it is **greater than** 50%. Exact equality does not trigger the deviation warning. No selected preset means no comparison of this kind.
 
 ### 4.4 Threshold Rationale
 
@@ -182,7 +182,7 @@ Warnings identify the option, supplied value, selected sensor type, reference va
 
 Deviation warnings allow processing to continue with an intentional override. Separate CLI validation can reject invalid sensor names or out-of-range values. A nonblocking deviation warning should not be confused with acceptance of every possible configuration.
 
-## 5. Fisheye Lens Correction
+## 5. Fisheye Parameter-Estimate Adjustment
 
 ### 5.1 The Fisheye Problem
 
@@ -250,25 +250,25 @@ reaching $\sqrt{2}$ at q=1. This must not be justified by saying that lower radi
 
 ### 5.6 NPF Metrics Integration
 
-![Figure 9. Fisheye affects metrics and line-score branches differently](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-14.png)
+![Figure 9. Fisheye affects metrics and Hough segment-length score branches differently](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-14.png)
 
-**Figure 9. Fisheye affects metrics and line-score branches differently**
+**Figure 9. Fisheye affects metrics and Hough segment-length score branches differently**
 
 **1 — Fisheye metrics.** Equivalent focal ×0.707 increases recommended time ×1.414; ordinary `star_trail_px` is adjusted ×1.414.
 
-**2 — Line-score branches.** When focal length, exposure and width are available, recompute the ordinary star proxy and multiply by `3 × 0.6`; this branch does not use adjusted `star_trail_px`. Otherwise use the stored adjusted metric when available.
+**2 — Hough segment-length score branches.** When focal length, exposure and width are available, recompute the ordinary star proxy and multiply by `3 × 0.6`; this branch does not use adjusted `star_trail_px`. Otherwise use the stored adjusted metric when available.
 
 **3 — Final threshold.** Apply focal/exposure factors and clip to [30,200]. A fisheye-adjusted metric does not automatically reach every threshold branch.
 
-With `--fisheye`, `calculate_npf_metrics(exif_data, sensor_width_mm=None, pixel_pitch_um=None, fisheye=False, fisheye_model="EQUISOLID")` replaces equivalent focal length by 0.707×nominal for the NPF calculation and multiplies its ordinary star-trail proxy by 1.414. Thus recommended time increases by 1.414. Metric keys include `npf_recommended_sec`, `effective_focal_length`, and `trail_length_ratio`. The line-score optimizer’s full-metadata branch recomputes an ordinary trail proxy, so it does not use this adjusted star-trail metric.
+With `--fisheye`, `calculate_npf_metrics(exif_data, sensor_width_mm=None, pixel_pitch_um=None, fisheye=False, fisheye_model="EQUISOLID")` replaces equivalent focal length by 0.707×nominal for the NPF calculation and multiplies its ordinary star-trail proxy by 1.414. Thus recommended time increases by 1.414. Metric keys include `npf_recommended_sec`, `effective_focal_length`, and `trail_length_ratio`. The Hough segment-length score estimator’s full-metadata branch recomputes an ordinary trail proxy, so it does not use this adjusted star-trail metric.
 
-### 5.7 Real-World Validation
+### 5.7 Numerical Example and Evaluation Limits
 
 For an illustrative 8 mm actual MFT lens with 16 mm equivalent, f/1.8, and explicit pitch 3.7 μm: the code gives `(63+111)/16=10.875 s`, or 15.380 s with the edge factor. Any star-trail proxy is multiplied by 1.414. This verifies the arithmetic, not field-wide accuracy. A count such as “308 files, two candidates” cannot establish recall without complete labels, settings, and provenance.
 
 ### 5.8 Display Output
 
-The fisheye display reports projection model, nominal/effective focal lengths, and trail multiplier. Interpret the labels as implemented estimates, including their assumptions. For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $r$ is a physical image radius and $\theta$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies an inverse-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
+The fisheye display reports projection model, nominal/effective focal lengths, and trail multiplier. Interpret the labels as implemented estimates, including their assumptions. For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $r$ is a physical image radius and $\theta$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies an reciprocal-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
 
 ## 6. Projection Model Infrastructure
 
@@ -294,15 +294,15 @@ Lens profiles, actual field coverage, calibrated radial/tangential motion, and r
 
 ### 7.1 New Options
 
-`--sensor-type TYPE` selects a preset; `--list-sensor-types` lists them; `--fisheye` enables the supported estimate adjustment; `--show-npf` reports metrics and exits. `--focal-length` is explicitly a35 mm-equivalent value.
+`--sensor-type TYPE` selects a preset; `--list-sensor-types` lists them; `--fisheye` enables the supported estimate adjustment; `--show-npf` reports metrics and exits. `--focal-length` is explicitly a 35 mm-equivalent value.
 
 ### 7.2 Usage Examples
 
 ```bash
-python detect_meteors_cli.py --auto-params --sensor-type MF44X33
-python detect_meteors_cli.py --auto-params --sensor-type MFT --focal-length 16 --fisheye
-python detect_meteors_cli.py --show-npf --sensor-type MFT --focal-length 16 --fisheye
-python detect_meteors_cli.py --auto-params --sensor-type MFT --pixel-pitch 3.3
+uv run detect-meteors --auto-params --sensor-type MF44X33
+uv run detect-meteors --auto-params --sensor-type MFT --focal-length 16 --fisheye
+uv run detect-meteors --show-npf --sensor-type MFT --focal-length 16 --fisheye
+uv run detect-meteors --auto-params --sensor-type MFT --pixel-pitch 3.3
 ```
 
 16 mm equivalent corresponds to 8 mm actual at crop factor 2. The 3.3 μm override is an illustrative custom value, not a claim about an OM-1 specification. Input files still need the required aperture/exposure metadata for NPF processing.
@@ -341,8 +341,8 @@ Manual `--sensor-width`, `--pixel-pitch`, and `--focal-factor` options remain av
 ### 9.3 Migration Path
 
 ```bash
-python detect_meteors_cli.py --auto-params --sensor-width 17.3 --focal-factor MFT
-python detect_meteors_cli.py --auto-params --sensor-type MFT
+uv run detect-meteors --auto-params --sensor-width 17.3 --focal-factor MFT
+uv run detect-meteors --auto-params --sensor-type MFT
 ```
 
 These commands are not guaranteed numerically equivalent: the second also supplies pitch 3.7 μm, while the first can compute pitch from resolution or use a fallback. Compare resolved parameters when migrating.
@@ -364,24 +364,24 @@ The projection and its radial derivative are given in section 5.2; the distincti
 
 ### Medium Format Photography
 
-The preset table is implementation data, not a substitute for a manufacturer’s model-specific sensor specifications. Source: [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/schema.py).
+The preset table is implementation data, not a substitute for a manufacturer’s model-specific sensor specifications. Source: [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/schema.py).
 
 ### Related Documents
 
 - [[Technical Processing Overview|Technical Processing Overview]]
 - [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
-- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+- [[Metadata-Informed Parameter Estimation (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 
-- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/utils.py)
+- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/utils.py)
 
 ## Document Version
 
-Reviewed edition:2026-10-06, software 1.6.10.
+Reviewed edition: 2026-11-07, software 1.6.11.
 
-Predecessor: [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+Predecessor: [[Metadata-Informed Parameter Estimation (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 
 Successor: [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
 
 ---
 
-Last reviewed: 2026-10-06 · Software version: 1.6.10
+Last reviewed: 2026-11-07 · Software version: 1.6.11

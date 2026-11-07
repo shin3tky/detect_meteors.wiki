@@ -1,12 +1,14 @@
-# Technical Processing Overview: Physics-Based Optimization (NPF Rule)
+# Technical Processing Overview: Metadata-Informed Parameter Estimation (NPF Rule)
 
 [[日本語|Technical Processing Overview Physics‐Based Optimization (NPF Rule) (日本語)]]
 
-Reviewed against v1.6.10 (source: `7625b0a`). Version numbers attached to features describe their introduction, not the current API contract.
+Reviewed against v1.6.11 (source tag: `1.6.11`). Version numbers attached to features describe their introduction, not the current API contract.
+
+Terminology and notation follow the [[Technical Terminology|Technical Terminology]] page. Code identifiers and existing page URLs retain their spelling.
 
 Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
 
-## NPF Rule-based Scientific Optimization
+## NPF-Informed Parameter Estimation
 
 ### Abstract
 
@@ -14,7 +16,7 @@ Version 1.4 added shooting metadata and NPF-inspired estimates to the image-base
 
 ## 1. Introduction
 
-### 1.1 Evolution from Empirical to Physics-Based Optimization
+### 1.1 Evolution from Empirical to Metadata-Informed Parameter Estimation
 
 Image statistics capture actual frame differences but do not explicitly describe an optical setup. Metadata supplies focal length, aperture, exposure, and ISO. The NPF branch uses these values to propose initial settings. In the CLI, a nonzero `npf_recommended_sec` selects this branch; otherwise estimation falls back to image samples. `has_complete_data` is a separate completeness indicator, not the branch condition.
 
@@ -36,7 +38,7 @@ Frédéric Michaud’s NPF rule estimates exposure duration for limiting visible
 
 **4 — Interpretation.** The multiplier 3 is a tuning proxy, not a measured speed ratio. The code uses equivalent focal length; the usual simplified NPF convention uses actual focal length. Preserve explicit CLI threshold tokens and review estimated starting settings.
 
-**Diagram notes.** Metadata-based parameter setup. Star-trail estimation is computed from focal length, exposure, and resolution; it is not derived from NPF compliance alone.
+**Diagram notes.** Metadata-based parameter setup. Stellar trail-length estimation is computed from focal length, exposure, and resolution; it is not derived from NPF compliance alone.
 
 ## 2. EXIF Metadata Extraction
 
@@ -68,7 +70,7 @@ Frédéric Michaud’s NPF rule estimates exposure duration for limiting visible
 
 **3 — Conditional direct read.** Open RAW with Pillow only when actual `focal_length` is still missing; otherwise skip this strategy.
 
-**4 — Dimensions.** Read rawpy `raw_width`/`raw_height` only if image dimensions remain missing. Missing ISO/aperture/exposure stay `None`; retained dimensions can be thumbnail-sized. No shooting defaults are invented.
+**4 — Dimensions.** Read rawpy `raw_width`/`raw_height` only if image dimensions remain missing. Missing ISO/aperture/exposure stay `None`; retained dimensions can be thumbnail-sized. Missing exposure settings are not filled with defaults.
 
 1. Read EXIF from an embedded JPEG thumbnail if Pillow is available.
 2. Try `PIL.Image.open()` on the RAW file if actual focal length is still missing.
@@ -81,7 +83,7 @@ These are conditional fallbacks, not a general merge of every available source. 
 | Field | Tag / ID | Conversion |
 | --- | --- | --- |
 | focal_length | FocalLength / 37386 | Ratio → float |
-| focal_length_35 mm | FocalLengthIn 35 mmFilm / 41989 | float |
+| focal_length_35mm | FocalLengthIn35mmFilm / 41989 | float |
 | iso | ISOSpeedRatings or PhotographicSensitivity / 34855 | int; first item for a sequence |
 | exposure_time | ExposureTime / 33434 | Ratio → float |
 | f_number | FNumber / 33437 | Ratio → float |
@@ -94,7 +96,7 @@ The extractor does not fill missing ISO with 1600, exposure with 10 s, or apertu
 
 ## 3. NPF Rule Integration
 
-### 3.1 Scientific Foundation
+### 3.1 Physical Basis and Assumptions
 
 Apparent stellar motion comes from Earth’s rotation; its visibility depends on optical blur, pixel sampling, focal length, direction, and acceptable image sharpness. NPF supplies a simplified exposure heuristic. Its coefficients should not be presented as a validated universal 1–2-pixel criterion or as detector-accuracy guarantees.
 
@@ -121,11 +123,11 @@ Pixel pitch is `(sensor_width_mm × 1000) / image_width_px`. The NPF function re
 
 Let $o=t_{\mathrm{exposure}}/t_{\mathrm{npf}}$. `evaluate_npf_compliance()` reports OK for $o\le1$, WARNING for $1<o\le1.5$, CRITICAL for $o>1.5$, and UNKNOWN if the recommendation is nonpositive. These are program labels, not calibrated probabilities of visible blur or a separate MODERATE compliance state.
 
-### 3.5 Real-World Example
+### 3.5 Illustrative Calculation
 
 For an illustrative 17.3 mm-wide sensor with metadata width 5240 px, pitch is 3.3015 μm. Supplying **24 mm equivalent**, f/2.8, and 5 s gives `(98 + 99.0458) / 24 = 8.2102 s`, overshoot 0.609, and OK. On an MFT crop factor of 2.0, 24 mm equivalent corresponds to a 12 mm actual lens. A 24 mm actual lens would supply 48 mm equivalent and produce about 4.105 s in this implementation. Explicitly using calculated pitch differs from the MFT preset pitch 3.7 μm.
 
-## 4. Star Trail Physics
+## 4. Stellar Image Motion Model
 
 ### 4.1 Physical Model
 
@@ -146,7 +148,7 @@ The implementation approximates the sidereal rate as 15°/hour, or 0.0041667°/s
 **4 — Resolution.** If that width is full resolution, binned displacement is about 0.7402 px. NPF threshold code still receives the original metadata-width proxy.
 
 $$
-FOV=\frac{180}{\pi}\,2\arctan\frac{36}{2 f_{35}},\qquad L_star=\frac{15}{3600}t\cos\delta\,\frac{W}{FOV}.
+FOV=\frac{180}{\pi}\,2\arctan\frac{36}{2 f_{35}},\qquad L_{\mathrm{star}}=\frac{15}{3600}t\cos\delta\,\frac{W}{FOV}.
 $$
 
 FOV is in degrees, t in seconds, W in metadata pixels, and δ in degrees before conversion to radians. The whole-field pixels-per-degree value is an approximation: rectilinear projection has position-dependent local scale, and diagonal-equivalent focal length does not exactly preserve horizontal FOV for different aspect ratios.
@@ -169,7 +171,7 @@ Cosine factors are 1.000 at 0°, 0.866 at 30°, 0.707 at 45°, 0.500 at 60°, an
 
 At 24 mm equivalent, 5 s, and 5240 px width: angular movement is 0.020833°, horizontal FOV is 73.740°, scale is 71.061 px/°, and trail proxy is 1.4804 px. If this width really represents the full-resolution image, the same displacement at 2×2 binned resolution is about 0.7402 px. The metrics value remains the full-width proxy.
 
-## 5. Meteor Speed Physics
+## 5. Meteor Angular Motion and Threshold Heuristics
 
 ### 5.1 Physical Comparison
 
@@ -211,21 +213,21 @@ The factors favor shorter exposure relative to the NPF recommendation, lower ISO
 
 EXCELLENT: score ≥0.8; GOOD: 0.6≤score<0.8; FAIR: 0.4≤score<0.6; POOR: score<0.4. Labels suggest reviewing the setup; they do not predict recall or false-positive rates.
 
-### 6.5 Real-World Examples
+### 6.5 Illustrative Calculations
 
 Using illustrative supplied overshoots: 0.61 with ISO1600 and 24 mm equivalent gives 1.0; 1.8 with ISO6400 and 50 mm equivalent gives `0.5×0.7×0.85=0.2975` (POOR); 1.2 with ISO3200 and 18 mm equivalent gives `0.8×0.9×1.0=0.72` (GOOD). Overshoots are inputs to these examples; they cannot be inferred from camera format and aperture alone without pixel pitch.
 
-## 7. Physics-Informed Parameter Optimization
+## 7. Metadata-Informed Threshold Estimation
 
-### 7.1 diff_threshold Optimization
+### 7.1 `diff_threshold` Estimation
 
 Start at 5.0. Add $2log_2(\max(ISO,100)/800)$ when ISO is present; add $log_2(t/15)$ when $t>15$ s; add $1.5(o-1.5)$ when $o>1.5$. Clamp to [3, 25], then use Python `round()` and convert to int. This is a separate metadata heuristic, not an adjustment to the sampled percentile threshold. ISO1600, 5 s, and o=0.61 gives 7.
 
-### 7.2 min_area Optimization
+### 7.2 `min_area` Estimation
 
 Start at 10. If a nonzero star-trail proxy exists, start instead at `max(3, int(0.5×trail))`. Focal adjustment: f<20→`max(3, int(area×0.7))`; 20≤f<35→`max(4, int(area×0.85))`; f>70→`int(area×1.3)`. Overshoot: o>2→`int(area×1.2)`; o<0.8→`max(3, int(area×0.8))`. Finally clamp to [3, 50]. The intermediate floors and integer truncation matter. Multiplying a length to propose an area is a heuristic, not a dimensional physical derivation.
 
-### 7.3 min_line_score Optimization
+### 7.3 `min_line_score` Estimation
 
 Start at 80. When focal length, exposure, and metadata width exist, call the ordinary 3× star-trail proxy and multiply by 0.6. Otherwise use `star_trail_px×3×0.6` if that metric exists. Focal factors: f<20→0.7; 20≤f<35→0.85; f>70→1.2. Exposure factors: t<5→0.8; t>20→1.1. Clamp to [30, 200].
 
@@ -237,7 +239,7 @@ In the first branch, the function recomputes the ordinary trail proxy and does n
 
 `--show-npf` reads the first input file, reports extracted values and available NPF metrics, then exits. It does not invent missing shooting values. For the calculated-pitch example: pitch≈3.30 μm, recommendation≈8.21 s, actual 5 s, overshoot≈0.61, star-trail proxy≈1.48 metadata pixels. Output labels are localized with `--locale ja`.
 
-### 8.2 Optimization Report
+### 8.2 Parameter Estimation Report
 
 The report lists the heuristic quality score and parameter changes. In the example with equivalent 24 mm, ISO1600, 5 s, pitch≈3.30 μm, and width 5240, defaults 8/10/80 become 7/3/30. Explicit CLI threshold values are retained individually. Values set only in a configuration file are not marked as explicit CLI thresholds by the auto-parameter flags and can be replaced. Current preservation checks look for separate option tokens: use `--diff-threshold 8`. The `--diff-threshold=8` form is not recognized by these auto-parameter preservation flags.
 
@@ -264,7 +266,7 @@ Metadata makes parameter setup explicit. NPF and approximate star motion provide
 
 ### Astronomical Physics
 
-The stellar and hypothetical meteor calculations are defined in sections 4–5. They should not be treated as measured distributions of meteor speed or altitude. Source implementation: [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/utils.py).
+The stellar and hypothetical meteor calculations are defined in sections 4–5. They should not be treated as measured distributions of meteor speed or altitude. Source implementation: [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/utils.py).
 
 ### Related Documents
 
@@ -272,9 +274,9 @@ The stellar and hypothetical meteor calculations are defined in sections 4–5. 
 - [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
 - [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
 
-- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/image_io.py)
-- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/detect_meteors_cli.py)
+- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/image_io.py)
+- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/detect_meteors_cli.py)
 
 ---
 
-Last reviewed: 2026-10-06 · Software version: 1.6.10
+Last reviewed: 2026-11-07 · Software version: 1.6.11

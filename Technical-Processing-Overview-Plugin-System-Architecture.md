@@ -2,7 +2,9 @@
 
 [[日本語|Technical Processing Overview Plugin System Architecture (日本語)]]
 
-Reviewed against v1.6.10 (source: `7625b0a`). Version numbers attached to features describe their introduction, not the current API contract.
+Reviewed against v1.6.11 (source tag: `1.6.11`). Version numbers attached to features describe their introduction, not the current API contract.
+
+Terminology and notation follow the [[Technical Terminology|Technical Terminology]] page. Code identifiers and existing page URLs retain their spelling.
 
 Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
 
@@ -10,7 +12,7 @@ Figures are schematic illustrations. The numbered notes specify the operations, 
 
 ### Abstract
 
-Versions 1.5.6–1.5.13 introduced modular plugins, typing improvements, ABC-based interfaces, registries, diagnostics, and localization. The historical milestones are retained here, while code examples use the current 1.6.10 contract. Old tuple or array-returning examples should not be copied as new plugin APIs. See [[Technical Processing Overview|Technical Processing Overview]].
+Versions 1.5.6–1.5.13 introduced modular plugins, typing improvements, ABC-based interfaces, registries, diagnostics, and localization. The historical milestones are retained here, while code examples use the current 1.6.11 contract. Old tuple or array-returning examples should not be copied as new plugin APIs. See [[Technical Processing Overview|Technical Processing Overview]].
 
 ## 1. Introduction
 
@@ -20,7 +22,7 @@ Versions 1.5.6–1.5.13 introduced modular plugins, typing improvements, ABC-bas
 | --- | --- |
 | 1.5.6 | Input/detector/output plugins |
 | 1.5.7 | TypedDict-based static descriptions |
-| 1.5.8–1.5.9 | flake 8/Black and project configuration |
+| 1.5.8–1.5.9 | flake8/Black and project configuration |
 | 1.5.10 | ABC interfaces |
 | 1.5.11–1.5.12 | Case-insensitive registries and diagnostics |
 | 1.5.13 | Localized UI |
@@ -111,7 +113,7 @@ Built-ins → entry points sorted by name → local `.py` files sorted by filena
 
 ### 3.2 RawImageLoader (Default)
 
-The default loader averages the RAW mosaic into a2×2-binned `uint16` image and returns it with path, metadata, and loader information. Optional normalization returns `float32` in [0,1]. RAW support depends on LibRaw and the file contents; a listed extension does not guarantee every camera/CFA layout is supported.
+The default loader averages the RAW mosaic into a 2×2-binned `uint16` image and returns it with path, metadata, and loader information. Optional normalization returns `float32` in [0,1]. RAW support depends on LibRaw and the file contents; a listed extension does not guarantee every camera/CFA layout is supported.
 
 ### 3.3 Custom Loader Development
 
@@ -151,11 +153,13 @@ class FITSLoader(DataclassInputLoader[FITSLoaderConfig]):
 
 ### 4.2 HoughDetector (Default)
 
-The default detector uses differencing, binary thresholding, ROI masking, opening, whole-mask Hough scoring, and contour filtering in that order. It returns diagnostics and an optional candidate debug image. See [[Technical Processing Overview|Technical Processing Overview]] for the exact acceptance test.
+The default detector uses differencing, binary thresholding, ROI masking, opening, whole-mask Hough segment-length scoring, and contour filtering in that order. It returns diagnostics and an optional candidate debug image. See [[Technical Processing Overview|Technical Processing Overview]] for the exact acceptance test.
+
+The v1.6.11 `HoughDetector.analyze()` and `HoughAnalysis.evaluate()` methods are built-in Hough analysis APIs. They add no abstract method to `BaseDetector` and do not automatically enable analysis/tuning for other detectors. See [[Missed-Meteor Analysis and Parameter Tuning|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning]].
 
 ### 4.3 Custom Detector Development
 
-A custom detector must declare a nonempty `plugin_name`, a supported `ConfigType`, and both abstract methods. A learned detector can return confidence as its own score, but consumers must not assume scores are comparable with Hough lengths. Model loading, tensor layout, normalization, weights, and inference dependencies are plugin responsibilities. The runnable current-contract example is in [[Hook System Architecture|Technical Processing Overview Hook System Architecture]], section 7.
+A custom detector must declare a nonempty `plugin_name`, a supported `ConfigType`, and both abstract methods. A learned detector can return confidence as its own score, but consumers must not assume scores are comparable with Hough segment-length scores. Model loading, tensor layout, normalization, weights, and inference dependencies are plugin responsibilities. The runnable current-contract example is in [[Hook System Architecture|Technical Processing Overview Hook System Architecture]], section 7.
 
 ## 5. Output Handler Plugins
 
@@ -255,7 +259,7 @@ assert DetectorRegistry.get("hough") is DetectorRegistry.get("HOUGH")
 
 Errors carry context, file path when applicable, and an original exception. `get_diagnostic_info()` and `format_for_issue()` expose structured diagnostics.
 
-### 8.2 Structured Logging
+### 8.2 Logging
 
 Modules use Python logging with per-module loggers. Debug records describe internal work; info records normal events; warnings recoverable issues; errors failures. Parameterized logging delays string interpolation. Logging an event is distinct from persisting detector `metrics` or producing a diagnostic report.
 
@@ -324,7 +328,7 @@ Plugins separate file loading, detection, and output; registries combine determi
 
 ### Plugin Development
 
-- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/7625b0a/docs/PLUGIN_AUTHOR_GUIDE.md)
+- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/PLUGIN_AUTHOR_GUIDE.md)
 - [Python Packaging entry points](https://packaging.python.org/en/latest/specifications/entry-points/)
 
 ### Type System
@@ -335,20 +339,20 @@ Plugins separate file loading, detection, and output; registries combine determi
 
 ### Internationalization
 
-- [meteor_core/i18 n.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/i18n.py)
+- [meteor_core/i18n.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/i18n.py)
 - [ICU MessageFormat reference](https://unicode-org.github.io/icu/userguide/format_parse/messages/) — broader specification; the project implements a subset.
 
 ### Related Documents
 
 - [[Technical Processing Overview|Technical Processing Overview]]
 - [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
-- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+- [[Metadata-Informed Parameter Estimation (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 - [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
 - [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
 
 ## Document Version
 
-Reviewed edition:2026-10-06, software 1.6.10.
+Reviewed edition: 2026-11-07, software 1.6.11.
 
 Predecessor: [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
 
@@ -356,4 +360,4 @@ Successor: [[Hook System Architecture|Technical Processing Overview Hook System 
 
 ---
 
-Last reviewed: 2026-10-06 · Software version: 1.6.10
+Last reviewed: 2026-11-07 · Software version: 1.6.11

@@ -1,8 +1,10 @@
-# Automated Meteor Detection via Temporal Differencing and Physics-Based Parameter Optimization
+# Automated Meteor Detection via Temporal Differencing and Metadata-Informed Parameter Estimation
 
 [[日本語|System Architecture & Philosophy (日本語)]]
 
-Reviewed against v1.6.10 (source: `7625b0a`). Version numbers attached to features describe their introduction, not the current API contract.
+Reviewed against v1.6.11 (source tag: `1.6.11`). Version numbers attached to features describe their introduction, not the current API contract.
+
+Terminology and notation follow the [[Technical Terminology|Technical Terminology]] page. Code identifiers and existing page URLs retain their spelling.
 
 Figures are schematic illustrations. The numbered notes specify the operations, exact values and applicable conditions.
 
@@ -54,19 +56,19 @@ Output is single-channel `uint16`, with one-quarter as many pixels. This is soft
 
 ### 2.3 Morphological Filtering
 
-Opening applies erosion followed by dilation using a 3×3 all-ones kernel:
+Opening applies erosion followed by dilation using a 3×3 all-ones structuring element:
 
 $$
 M_f=(M\ominus K)\oplus K.
 $$
 
-It removes isolated structures that cannot contain the kernel. A long but thin trail can also disappear; connectivity alone does not guarantee preservation.
+It removes isolated structures that cannot contain the structuring element. A long but thin trail can also disappear; connectivity alone does not guarantee preservation.
 
 ### 2.4 Probabilistic Hough Transform
 
-`cv2.HoughLinesP` returns line-segment endpoints. The detector sums their Euclidean lengths into a frame-level line score. Contour analysis separately computes the aspect ratio of a rotated minimum-area rectangle. Neither quantity is a calibrated probability, and overlapping segments can contribute repeatedly to the score.
+`cv2.HoughLinesP` returns line-segment endpoints. The detector sums their Euclidean lengths into a frame-level Hough segment-length score. Contour analysis separately computes the aspect ratio of a minimum-area enclosing rectangle. Neither quantity is a calibrated probability, and overlapping segments can contribute repeatedly to the score.
 
-### 2.5 NPF Rule and Physics-Based Optimization
+### 2.5 NPF Rule and Metadata-Informed Parameter Estimation
 
 The implemented simplified formula is
 
@@ -89,13 +91,13 @@ Focal length, aperture, and exposure come from metadata or applicable overrides.
 | MF44X33 | 43.8 | 0.79 | 3.76 |
 | MF54X40 | 53.4 | 0.64 | 4.6 |
 
-For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $r$ is a physical image radius and $\theta$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies an inverse-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
+For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $r$ is a physical image radius and $\theta$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies an reciprocal-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
 
-### 2.6 Dynamic Threshold Determination
+### 2.6 Startup Threshold Estimation
 
 With `--auto-params`, a nonzero NPF recommendation selects metadata-based heuristics; otherwise estimation uses image samples. These are alternative paths, not successive refinements of the same threshold. Explicitly supplied detection thresholds are retained. Parameters are estimated near startup, rather than recalculated for every frame.
 
-The empirical path takes the minimum of three integer noise estimates (`P98`, `mean + 1.5σ`, `3 × median`) and clamps to [3, 18]. Area estimation uses twice the 75 th percentile of selected bright-contour areas, at least the default 10, then clamps to [8, 50]. Line-score estimation uses 2.5% of the binned image diagonal, optionally scaled by focal length, then clamps to [40, 150].
+The empirical path takes the minimum of three integer noise estimates (`P98`, `mean + 1.5σ`, `3 × median`) and clamps to [3, 18]. Area estimation uses twice the 75th percentile of selected bright-region contour areas, at least the default 10, then clamps to [8, 50]. Hough segment-length score estimation uses 2.5% of the binned image diagonal, optionally scaled by focal length, then clamps to [40, 150].
 
 The NPF path uses ISO, exposure, overshoot, focal length, and trail-length proxies. Its 3× star-trail multiplier is a tuning heuristic, not a physical meteor-to-star speed ratio.
 
@@ -113,13 +115,13 @@ The NPF path uses ISO, exposure, overshoot, focal length, and trail-length proxi
 
 **3 — Threshold.** Values above `diff_threshold` become 255; other values become 0 in a `uint8` mask.
 
-**4 — ROI.** AND the binary mask with the selected sky polygon to exclude foreground pixels.
+**4 — ROI.** Take the pixelwise AND of the binary mask and the polygonal sky ROI mask to suppress pixels outside ROI.
 
-**5 — Opening.** A 3×3 kernel removes isolated structures. Thick structures can survive; long but narrow trails can disappear.
+**5 — Opening.** A 3×3 square structuring element removes isolated structures. Thick structures can survive; long but narrow trails can disappear.
 
-**6 — Lines.** `HoughLinesP` returns segments. The whole-mask score is the sum of their lengths; overlapping segments may contribute more than once.
+**6 — Lines.** `HoughLinesP` returns segments. The image-wide Hough segment-length score is the sum of their lengths; overlapping segments may contribute more than once.
 
-**7 — Contours.** For a contour with `A > min_area`, use a rotated minimum-area rectangle. Compute `R = long_side / max(short_side, 1)` and skip zero-sided rectangles.
+**7 — Contours.** For a contour with `A > min_area`, use a minimum-area enclosing rectangle. Compute `R = long_side / max(short_side, 1)` and skip zero-sided rectangles.
 
 **8 — Decision.** Require `S >= min_line_score` over the whole mask AND at least one contour satisfying `A > min_area` and `R > min_aspect_ratio`. Save the current RAW and candidate debug image for human review. Lines are not assigned to that contour.
 
@@ -139,25 +141,25 @@ The CLI coordinates configuration and parameter setup; `MeteorDetectionPipeline`
 
 ### 3.2 Preprocessing Stage
 
-The default loader reads the RAW mosaic and averages 2×2 blocks. This directly yields a monochrome array; there is no separate color-channel conversion stage. ROI selection uses this analysis image. During detection, the ROI mask is applied after differencing and thresholding.
+The default loader reads the RAW mosaic and averages 2×2 blocks. This directly yields a single-channel array; there is no separate color-channel conversion stage. ROI selection uses this analysis image. During detection, the ROI mask is applied after differencing and thresholding.
 
 ### 3.3 Detection Loop
 
-For each adjacent pair: absolute difference → threshold → ROI masking → opening → Hough line score → contour geometry → candidate decision. Worker completion order may differ from frame order. Saving a current file means its pair passed the test; it does not prove the transient was present only in that file.
+For each adjacent pair: absolute difference → threshold → ROI masking → opening → Hough segment-length score → contour geometry → candidate decision. Worker completion order may differ from frame order. Saving a current file means its pair passed the test; it does not prove the transient was present only in that file.
 
-### 3.4 Candidate Classification
+### 3.4 Candidate Decision Rule
 
 $$
 S\ge S_{min}\quad\land\quad\exists c: A_c>A_{min} \land R_c>R_{min}.
 $$
 
-For a nondegenerate rotated rectangle,
+For a nondegenerate minimum-area enclosing rectangle,
 
 $$
 R_c=\frac{\max(w_c,h_c)}{\max(\min(w_c,h_c),1)}.
 $$
 
-The default aspect-ratio threshold is 3.0. The line score is computed over the entire filtered ROI mask. A frame pair is a candidate when this score meets its threshold and at least one contour passes both area and aspect-ratio tests. The line segments need not belong to that contour. Equality is accepted for line score, but rejected for area and aspect ratio.
+The default aspect-ratio threshold is 3.0. The Hough segment-length score is computed over the entire filtered ROI mask. A frame pair is a candidate when this score meets its threshold and at least one contour passes both area and aspect-ratio tests. The line segments need not belong to that contour. Equality is accepted for Hough segment-length score, but rejected for area and aspect ratio.
 
 # Part II: Extensibility Framework
 
@@ -220,7 +222,7 @@ The output handler copies source files and writes debug images. Progress persist
 | `RuntimeParams` | Global parameters and per-detector overrides |
 | `SortedDetection` | Lightweight frame-indexed record without images |
 
-Contracts carry schema version 1. Normalizers accept the current version or a registered converter for a different version; unregistered versions fail. `ImageLike` describes NumPy, optional PyTorch, or PIL images, but does not make every plugin support every format. Output saving receives file paths and an optional debug image, rather than a `DetectionResult` directly.
+Contracts carry schema version 1. Schema normalizers accept the current version or a registered converter for a different version; unregistered versions fail. `ImageLike` describes NumPy, optional PyTorch, or PIL images, but does not make every plugin support every format. Output saving receives file paths and an optional debug image, rather than a `DetectionResult` directly.
 
 ### 5.3 Registry and Discovery
 
@@ -267,7 +269,7 @@ The last two hooks were added in v1.6.10 and run in the main process after outpu
 
 Hooks use entry-point group `detect_meteors.hook`, directory `~/.detect_meteors/hook_plugins/`, or runtime registration. `hook_error_mode="raise"` is the default and wraps failures in `MeteorHookError`; `"warn"` logs and continues. Choose the mode according to whether a failed transformation or analysis can be safely skipped.
 
-## 6.5 Pipeline Configuration
+### 6.5 Pipeline Configuration
 
 ```yaml
 target_folder: ./rawfiles
@@ -304,19 +306,28 @@ Load with `--config pipeline.yaml`. Explicit CLI values take precedence over the
 
 Project configuration uses `pyproject.toml`. Development uses uv, Ruff, and ty (introduced in v1.6.8); supported Python versions are 3.12 and 3.13. The user interface supports English and Japanese. CLI locale → `DETECT_METEORS_LOCALE` → English determines language; the operating-system locale is not automatically selected. Logs and exception text generally remain English, while diagnostic-report labels can be localized.
 
+### 7.4 Missed-Meteor Analysis and Session Replay (v1.6.11)
+
+`meteor_core.analysis` reproduces detector-only decisions from original image pairs, effective parameters, and ROI. `meteor_core.tuning` generates budget-constrained proposals and compares sequences; `meteor_core.analysis_reports` exports evidence and an explicitly selected session configuration. Measurement and decision-threshold evaluation are separate, allowing reuse when measurement settings are unchanged. Normal candidate rules and plugin contracts are preserved.
+
+`roi_polygon` and `enable_roi_selection` persist fixed ROI in configuration. Exported sessions use sequential processing and dedicated output paths, and start as separate normal runs. Parallel candidate-save and output-result normalization failures now propagate the original exception like sequential processing, without marking the failed candidate as processed. `hook_error_mode: warn` does not suppress persistence failures.
+
+See [[Missed-Meteor Analysis and Parameter Tuning|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning]] for the workflow and limitations.
+
 ## 8. Version History
 
 | Version | Features |
 | --- | --- |
 | 1.2.x | Temporal differencing and difference-threshold estimation |
-| 1.3.x | Area and line-score estimation |
+| 1.3.x | Area and Hough segment-length score estimation |
 | 1.4.x | EXIF and NPF-based heuristics |
 | 1.5.0–1.5.3 | Sensor presets, medium format, fisheye estimates |
-| 1.5.6–1.5.13 | Plugins, ABCs, registries, diagnostics, i18 n |
+| 1.5.6–1.5.13 | Plugins, ABCs, registries, diagnostics, i18n |
 | 1.6.0–1.6.1 | uv/Ruff, versioned dataclass contracts |
 | 1.6.4–1.6.6 | Output lifecycle methods, pipeline configuration and hooks |
 | 1.6.7–1.6.8 | Roadmap and supported Python clarification; ty and type fixes |
 | 1.6.10 | Sorted hooks and aircraft annotations (1.6.9 skipped) |
+| 1.6.11 | Missed-meteor analysis, budget-constrained parameter search, analysis/session export, save-error propagation fix |
 
 ## 9. Conclusion
 
@@ -326,18 +337,18 @@ Temporal differencing and geometric filters provide a practical way to shortlist
 
 - [[Technical Processing Overview|Technical Processing Overview]]
 - [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
-- [[Physics‐Based Optimization (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
+- [[Metadata-Informed Parameter Estimation (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 - [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
 - [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
 - [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/7625b0a/docs/PLUGIN_AUTHOR_GUIDE.md)
-- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/7625b0a/docs/RELEASE_NOTES_1.5.md)
-- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/7625b0a/docs/RELEASE_NOTES_1.6.md)
-- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/detectors/hough_default.py)
-- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/utils.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/7625b0a/meteor_core/pipeline.py)
+- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/PLUGIN_AUTHOR_GUIDE.md)
+- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.5.md)
+- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.6.md)
+- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/detectors/hough_default.py)
+- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/utils.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/pipeline.py)
 
 ---
 
-Last reviewed: 2026-10-06 · Software version: 1.6.10
+Last reviewed: 2026-11-07 · Software version: 1.6.11
