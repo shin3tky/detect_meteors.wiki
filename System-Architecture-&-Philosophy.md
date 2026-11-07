@@ -76,7 +76,7 @@ $$
 t_{\mathrm{npf}}=\frac{35N+30 p}{f},
 $$
 
-where $N$ is f-number, $p$ is pixel pitch in μm, and $f$ is focal length in mm. The exposure-to-recommendation ratio is the overshoot factor. The program passes 35 mm-equivalent focal length and physical pixel pitch to this formula. This is the implementation convention; the usual simplified NPF formula uses actual lens focal length with physical pixel pitch. The values can therefore differ for crop and medium format sensors. Treat the output as a heuristic recommendation, not a calibrated exposure limit.
+where $`N`$ is f-number, $`p`$ is pixel pitch in μm, and $`f`$ is focal length in mm. The exposure-to-recommendation ratio is the overshoot factor. The program passes 35 mm-equivalent focal length and physical pixel pitch to this formula. This is the implementation convention; the usual simplified NPF formula uses actual lens focal length with physical pixel pitch. The values can therefore differ for crop and medium format sensors. Treat the output as a heuristic recommendation, not a calibrated exposure limit.
 
 Focal length, aperture, and exposure come from metadata or applicable overrides. Pixel pitch is supplied explicitly or by a sensor preset, calculated from sensor width and image width, or defaulted. It is not directly extracted as an EXIF pixel-pitch field. Presets are representative values, not specifications for every camera:
 
