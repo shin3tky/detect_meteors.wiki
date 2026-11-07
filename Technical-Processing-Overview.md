@@ -94,9 +94,12 @@ without unsigned-subtraction wraparound. A stationary star with unchanged intens
 
 ### 3.3 Binarization and Threshold Selection
 
-$$
-M(x,y)=\begin{cases}255&D(x,y)>\tau\\0&\text{otherwise.}\end{cases}
-$$
+```math
+M(x,y)=\begin{cases}
+255 & D(x,y)>\tau \\
+0 & \text{otherwise.}
+\end{cases}
+```
 
 The mask is cast to `uint8`, then combined with the ROI mask by pixelwise AND. A lower threshold retains faint changes and more noise; a higher threshold rejects more noise but can lose faint meteors. The image-based estimator takes the minimum of integer `P98`, `mean + 1.5σ`, and `3 × median`, then clamps to [3, 18]. The NPF path instead calculates a metadata-based threshold in [3, 25]. See [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]].
 
