@@ -16,7 +16,7 @@ The technical pages describe the implementation at source tag `1.6.11` (2026-11-
 
 ## 日本語技術文書 — v1.6.11
 
-技術ページはソースタグ `1.6.11`（2026-11-07）の実装に基づきます。各機能の導入バージョンは履歴として保持します。
+以下のページでは、ソースタグ `1.6.11`（2026-11-07）の実装を説明します。本文に記載した各機能の導入バージョンは、その機能を初めて追加した版を示しています。
 
 - [[技術用語・記号の統一規約|Technical Terminology (日本語)]] — 日英対応、単位、評価指標の定義
 - [[システムアーキテクチャと設計方針|System Architecture & Philosophy (日本語)]]
@@ -26,7 +26,7 @@ The technical pages describe the implementation at source tag `1.6.11` (2026-11-
   - [[センサと光学系への対応|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]] — センサプリセットと魚眼の推定値補正
   - [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]] — インターフェース、探索、レジストリ、国際化
   - [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]] — データ契約、呼び出し順、実行プロセスとインスタンス生存期間
-  - [[見逃し解析とパラメータ調整|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning (日本語)]] — 1.6.11 追加: 判定再現、制限付き探索、系列比較、セッション保存
+  - [[見逃し解析とパラメータ調整|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning (日本語)]] — 1.6.11 追加: 元の判定の再現、範囲を決めた探索、系列比較、設定の保存
 
 ## Meteor Showers Calendar
 
