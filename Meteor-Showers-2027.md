@@ -24,7 +24,7 @@ This page lists selected meteor showers observable from Japan in 2027. Peak time
 
 ## May 2027
 
-### Eta Aquariids (ETA)
+### Eta Aquariids (ETA) ♒
 
 - **Predicted Peak** — May 6 at about 18:00 JST (09:00 UT).
 - **Best Viewing Time** — Before dawn on May 6 and 7. Look for a clear view of the eastern sky, where the radiant stays low from Japan.
@@ -88,7 +88,7 @@ This page lists selected meteor showers observable from Japan in 2027. Peak time
 
 ## November 2027
 
-### Southern Taurids (STA)
+### Southern Taurids (STA) ♉
 
 - **Predicted Peak** — Around November 6, with a weaker maximum around October 13.
 - **Best Viewing Time** — Around local midnight on November 5–6 or 6–7, after moonset, with the radiant high in the sky.
@@ -96,7 +96,7 @@ This page lists selected meteor showers observable from Japan in 2027. Peak time
 - **Active Period and ZHR** — September 20–November 20. ZHR 5–10 around the main maximum.
 - **Radiant, Velocity, and Parent Body** — Taurus, 27 km/s, part of the complex associated with comet 2P/Encke. Visible from both hemispheres. Slow fireballs are a feature of the Taurids.
 
-### Northern Taurids (NTA)
+### Northern Taurids (NTA) ♉
 
 - **Predicted Peak** — Around November 13, within a broad period of activity.
 - **Best Viewing Time** — For a darker session, try the early hours of November 10 or 11 after moonset while Taurus is still well placed.
@@ -104,7 +104,7 @@ This page lists selected meteor showers observable from Japan in 2027. Peak time
 - **Active Period and ZHR** — October 20–December 10. ZHR 5.
 - **Radiant, Velocity, and Parent Body** — Taurus, 29 km/s, part of the complex associated with comet 2P/Encke. Visible from both hemispheres.
 
-### Leonids (LEO)
+### Leonids (LEO) ♌
 
 - **Predicted Peak** — November 18 at about 15:00 JST (06:00 UT) for the regular maximum, during daylight in Japan.
 - **Best Viewing Time** — Before dawn on November 18 or 19, when the radiant in Leo climbs in the east.
@@ -114,7 +114,7 @@ This page lists selected meteor showers observable from Japan in 2027. Peak time
 
 ## December 2027
 
-### Geminids (GEM)
+### Geminids (GEM) ♊
 
 - **Predicted Peak** — December 15 at about 05:00 JST (December 14 at 20:00 UT).
 - **Best Viewing Time** — From about 22:00 on December 14 until dawn on December 15. The early morning is closest to the predicted peak.
