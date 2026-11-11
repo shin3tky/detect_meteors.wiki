@@ -206,7 +206,7 @@ The diagonal crop factor is approximately $43.27/d_{\mathrm{sensor}}$. MF44X33 (
 
 ### 5.3 Fisheye Parameter-Estimate Adjustment
 
-For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $r$ is a physical image radius and $\theta$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies an reciprocal-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
+For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $`r`$ is a physical image radius and $`\theta`$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies an reciprocal-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
 
 With `--fisheye`, the implemented edge focal factor is `cos(π/4) ≈ 0.707`, and the stored trail multiplier is its reciprocal, about 1.414. NPF recommended time increases by that reciprocal. Calling this a validated worst-case correction across the field would be misleading. See [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]].
 
