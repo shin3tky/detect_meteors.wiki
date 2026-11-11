@@ -34,7 +34,7 @@ This page lists selected meteor showers observable from Japan in 2027. Peak time
 
 ## July–August 2027
 
-### Southern Delta Aquariids (SDA)
+### Southern Delta Aquariids (SDA) ♒
 
 - **Predicted Peak** — Around July 31, with activity spread over several nights.
 - **Best Viewing Time** — Late July after midnight, especially July 31. The radiant reaches its highest point in the southern sky in the early morning.
@@ -42,7 +42,7 @@ This page lists selected meteor showers observable from Japan in 2027. Peak time
 - **Active Period and ZHR** — July 12–August 23. ZHR 25.
 - **Radiant, Velocity, and Parent Body** — Southern Aquarius, 41 km/s, associated with comet 96P/Machholz. Best from the Southern Hemisphere, with lower rates in Japan. [IAU Meteor Data Center](https://ceresiaumdc.astro.sk/shower/5)
 
-### Alpha Capricornids (CAP)
+### Alpha Capricornids (CAP) ♑
 
 - **Predicted Peak** — Around July 31, overlapping the Southern Delta Aquariids.
 - **Best Viewing Time** — Late evening July 30 through the early hours of July 31, when the radiant is well placed in the southern sky.
