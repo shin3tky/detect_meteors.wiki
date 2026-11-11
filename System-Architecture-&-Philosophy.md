@@ -91,7 +91,7 @@ Focal length, aperture, and exposure come from metadata or applicable overrides.
 | MF44X33 | 43.8 | 0.79 | 3.76 |
 | MF54X40 | 53.4 | 0.64 | 4.6 |
 
-For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $r$ is a physical image radius and $\theta$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies an reciprocal-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
+For equisolid projection, $r=2f\sin(\theta/2)$ and the radial angular scale is $dr/d\theta=f\cos(\theta/2)$. Here $`r`$ is a physical image radius and $`\theta`$ is measured in radians. The code approximates $\theta$ as a linear function of normalized radius and applies a reciprocal-cosine trail multiplier. This multiplier describes the code, not a physical proof that edge trails are longer: radial scale actually decreases toward the edge, and tangential scale differs. The option adjusts parameter estimates; it does not rectify the image or calibrate the lens.
 
 ### 2.6 Startup Threshold Estimation
 
