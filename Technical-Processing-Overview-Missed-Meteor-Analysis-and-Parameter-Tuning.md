@@ -1,12 +1,12 @@
-# Missed-Meteor Analysis and Parameter Tuning (v1.6.11)
+# Missed-Meteor Analysis and Parameter Tuning
 
 [[日本語|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning (日本語)]]
 
-Reviewed against source tag `1.6.11`. Terminology follows [[Technical Terminology|Technical Terminology]].
+Reviewed against source tag `1.6.12`. Terminology follows [[Technical Terminology|Technical Terminology]].
 
 ## Purpose and Scope
 
-Version 1.6.11 adds detector-only reproduction of a missed candidate decision, budget-constrained parameter search, sequence comparison, and explicit export of analysis results and a reusable session configuration. The workflow supports investigating a visually confirmed meteor that failed the default detector's geometric tests. It preserves the existing candidate rule and does not identify astronomical objects or fit universal camera/lens thresholds.
+Version 1.6.11 introduced detector-only reproduction of a missed candidate decision, budget-constrained parameter search, sequence comparison, and explicit export of analysis results and a reusable session configuration. The workflow supports investigating a visually confirmed meteor that failed the default detector's geometric tests. It preserves the existing candidate rule and does not identify astronomical objects or fit universal camera/lens thresholds.
 
 Startup estimation with `--auto-params` and retrospective tuning with `--tune-params` are separate operations. Analysis rejects `--auto-params`; reproduce the original settings before evaluating changes. Python 3.12 and 3.13 remain supported. Run the commands below from the source root after `uv sync --locked`, replacing the illustrative input paths with your own.
 
@@ -42,7 +42,7 @@ The summary includes image dimensions, metadata, ROI, parameters, Hough segment-
 | `1` | Configuration, input, processing, or export error. |
 | `2` | Invalid option combination or missing reference (`reference_missing`); a missing reference yields no candidate decision. |
 
-Normal-run options such as explicit `--target`, `--progress-file`, `--debug-image`, and display-only modes are rejected in analysis. See the [command reference](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/COMMAND_OPTIONS.md) for the complete compatibility rules.
+Normal-run options such as explicit `--target`, `--progress-file`, `--debug-image`, and display-only modes are rejected in analysis. See the [command reference](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/COMMAND_OPTIONS.md) for the complete compatibility rules.
 
 ## 2. Interpret Measurements and Rejection Reasons
 
@@ -126,26 +126,30 @@ uv run detect-meteors --config analysis/review-001/session.yaml
 
 The saved `PipelineConfig` retains exact thresholds, the actual registered loader and serializable settings, built-in Hough, and fixed ROI. Active hooks or custom output handlers prevent equivalent detector-only session export. Unavailable or non-round-trippable loader settings also cause an explicit error.
 
+Starting in v1.6.12, new `session.yaml` files include a top-level `schema_version: 1`. Earlier session files without that key still load with `--config`. The analysis report has its own format version.
+
 Exported sessions use one worker, sequential processing, and dedicated absolute candidate/debug/progress paths under `analysis/review-001/run`. Overwrite is disabled. `roi_polygon` stores at least three integer vertices in loaded-image coordinates or `null` for the full image; `enable_roi_selection: false` disables interactive selection for replay. Existing configurations retain the default `enable_roi_selection: true`. Explicit `--roi`/`--no-roi` flags override saved ROI during normal runs. Review absolute paths when moving a session; plugin-specific relative paths retain their working-directory semantics.
 
 ## 5. Reliability, Compatibility, and Validation
 
-Version 1.6.11 also fixes parallel candidate-save and `OutputResult` normalization failures: the original exception reaches the caller, including with `hook_error_mode: warn`, and the failed candidate is not recorded as processed. Hook error policy applies to callback failures, not candidate persistence. Worker batch failures retain their existing handling. Bash and native Zsh completion now include analysis/tuning/export options and the installed command.
+Version 1.6.11 fixed parallel candidate-save and `OutputResult` normalization failures: the original exception reaches the caller, including with `hook_error_mode: warn`, and the failed candidate is not recorded as processed. Bash and native Zsh completion include analysis/tuning/export options and the installed command.
 
-The release validation record reports 681 passing tests with no expected failures, 44 unchanged real-pair comparisons during refactoring, and controlled tuning/export/session replay on the repository's 12-frame aircraft/meteor sample. These are regression and workflow checks, not a general precision/recall benchmark. The originally reported `P8136507.ORF` pair was not reproduced because `P8136506.ORF` was unavailable.
+In v1.6.12, an incompatible detector result also stops normal detection, leaving the failed pair unrecorded. See [[Resume Capability|System Architecture & Philosophy#resume-capability]] for recovery.
 
-Runtime and development dependencies were also updated. Package comparisons and upstream security-fix scope are recorded in the [v1.6.11 changelog](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/CHANGELOG.md); installation and completion setup are in the [installation guide](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/INSTALL.md).
+The v1.6.11 validation record reports 681 passing tests with no expected failures, 44 unchanged real-pair comparisons during refactoring, and controlled tuning/export/session replay on the repository's 12-frame aircraft/meteor sample. These are regression and workflow checks, not a general precision/recall benchmark. The originally reported `P8136507.ORF` pair was not reproduced because `P8136506.ORF` was unavailable.
+
+Runtime and development dependencies were also updated. Package comparisons and upstream security-fix scope are recorded in the [v1.6.11 changelog](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/CHANGELOG.md); installation and completion setup are in the [installation guide](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/INSTALL.md).
 
 ## References
 
 - [[Image Processing Overview|Technical Processing Overview]]
 - [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
-- [Release notes](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.6.md)
+- [Release notes](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6.md)
 - [Design and validation record](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/parameter_analysis_1.6.11.md)
-- [Command reference](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/COMMAND_OPTIONS.md)
-- [Hough measurements and decisions](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/detectors/hough_analysis.py)
-- [Reproduction API](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/analysis.py), [tuning](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/tuning.py), [export](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/analysis_reports.py)
+- [Command reference](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/COMMAND_OPTIONS.md)
+- [Hough measurements and decisions](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_analysis.py)
+- [Reproduction API](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/analysis.py), [tuning](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/tuning.py), [export](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/analysis_reports.py)
 
 ---
 
-Last reviewed: 2026-11-07 · Software version: 1.6.11
+Last reviewed: 2026-11-11 · Software version: 1.6.12

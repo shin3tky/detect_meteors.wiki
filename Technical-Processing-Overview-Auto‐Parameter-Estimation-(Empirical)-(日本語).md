@@ -294,8 +294,8 @@ v1.4 で EXIF 抽出、NPF 評価、恒星像移動長の推定、メタデー�
 - [[撮影メタデータに基づくパラメータ推定（NPF ルール）|Technical Processing Overview Physics‐Based Optimization (NPF Rule) (日本語)]]
 - [[センサと光学系への対応|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]]
 
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/pipeline.py)
-- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/detect_meteors_cli.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
+- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/detect_meteors_cli.py)
 
 ### 技術的な背景
 
@@ -304,4 +304,4 @@ v1.4 で EXIF 抽出、NPF 評価、恒星像移動長の推定、メタデー�
 
 ---
 
-最終確認: 2026-11-07 · 対象ソフトウェア: 1.6.11
+最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12

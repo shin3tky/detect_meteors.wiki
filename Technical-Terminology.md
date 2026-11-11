@@ -2,7 +2,7 @@
 
 [[日本語|Technical Terminology (日本語)]]
 
-This glossary defines the terminology used in the English and Japanese technical walkthroughs for v1.6.11. API names, configuration keys, CLI options, and existing page URLs retain their original spelling. Prose distinguishes measured quantities, heuristic estimates, candidate decisions, and astronomical identification.
+This glossary defines the terminology used in the English and Japanese technical walkthroughs for v1.6.12. API names, configuration keys, CLI options, and existing page URLs retain their original spelling. Prose distinguishes measured quantities, heuristic estimates, candidate decisions, and astronomical identification.
 
 ## Image Processing and Optics
 
@@ -49,6 +49,7 @@ This glossary defines the terminology used in the English and Japanese technical
 | aircraft-likeness score | 航空機らしさスコア | The heuristic weighted score stored under `extras["aircraft"]["likelihood"]`. The retained key does not imply a statistical likelihood function or calibrated posterior probability. |
 | data contract | データ契約 | The interface agreement covering fields, types, meanings, and schema version. |
 | schema normalization | スキーマの正規化 | Validation/conversion of versioned context/result records; distinct from pixel-value normalization. |
+| pipeline configuration file version | パイプライン設定ファイルの形式バージョン | Top-level `schema_version` in pipeline YAML or JSON. Version 1.6.12 reads explicit version 1 and unversioned files. Plugin payloads, progress files, and reports have independent versions. |
 | pixel-value normalization | 画素値の正規化 | Scaling sample values, for example the RAW loader's optional `float32` output in [0,1]. |
 | discovery / name resolution / instantiation | 探索／名前解決／インスタンス生成 | Finding plugin classes, selecting a class by name, and constructing a configured instance. |
 | pipeline hook / output lifecycle callback | パイプラインフック／出力ライフサイクルコールバック | An independently registered hook plugin versus a method on the selected output handler. |
@@ -67,4 +68,4 @@ This glossary defines the terminology used in the English and Japanese technical
 
 ---
 
-Last reviewed: 2026-11-07 · Software version: 1.6.11
+Last reviewed: 2026-11-11 · Software version: 1.6.12

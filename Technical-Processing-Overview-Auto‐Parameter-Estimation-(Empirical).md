@@ -292,8 +292,8 @@ Area estimation uses selected bright-region contour sizes with P75×2, a default
 - [[Metadata-Informed Parameter Estimation (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 - [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
 
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/pipeline.py)
-- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/detect_meteors_cli.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
+- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/detect_meteors_cli.py)
 
 ### Technical Background
 
@@ -302,4 +302,4 @@ Area estimation uses selected bright-region contour sizes with P75×2, a default
 
 ---
 
-Last reviewed: 2026-11-07 · Software version: 1.6.11
+Last reviewed: 2026-11-11 · Software version: 1.6.12

@@ -12,7 +12,7 @@
 
 本ページでは、検出器が受け取るデータと返すデータの仕様、およびパイプラインに処理を追加するフックの仕組みを説明します。並列処理での実行場所や、旧 API から移行する際の制約も扱います。
 
-入力・結果の dataclass、`ImageLike`、診断情報、スキーマバージョンは v1.6.1 で導入しました。その後、v1.6.4 で出力ライフサイクル、v1.6.6 でレジストリ管理のフック、v1.6.10 でフレーム順に並べた結果を扱うフックと航空機の注釈を追加しています。開発環境は v1.6.0 で uv/Ruff に移行し、v1.6.8 から ty を利用しています。
+入力・結果の dataclass、`ImageLike`、診断情報、スキーマバージョンは v1.6.1 で導入しました。その後、v1.6.4 で出力ライフサイクル、v1.6.6 でレジストリ管理のフック、v1.6.10 でフレーム順に並べた結果を扱うフックと航空機の注釈を追加しています。1.6.12 では、ワーカに選択済みのフッククラスを引き継ぎ、画像・検出結果・フレーム順の結果を扱うフックの戻り値を検証します。開発環境は v1.6.0 で uv/Ruff に移行し、v1.6.8 から ty を利用しています。
 
 ## 目次
 
@@ -319,8 +319,8 @@ class ExampleDetector(DataclassDetector[ExampleConfig]):
 | メソッド | 戻り値 / 目的 |
 | --- | --- |
 | `on_file_found(filepath)` | bool。正規化した絶対パスを採用・除外 |
-| `on_image_loaded(InputContext)` | 読み込み後にスキーマを正規化し、更新したコンテキスト |
-| `on_detection_complete(result, context)` | 更新したスキーマを正規化した DetectionResult |
+| `on_image_loaded(InputContext)` | 更新した `InputContext` または対応する画像データ |
+| `on_detection_complete(result, context)` | 正規化できる更新後の `DetectionResult` |
 | `on_output_saved(OutputResult)` | None。保存省略を含むハンドラの結果を観測 |
 | `on_batch_results_sorted(list[SortedDetection])` | バッチ内のフレーム順を保った更新リスト（v1.6.10） |
 | `on_all_detections_sorted(list[SortedDetection])` | 全体のフレーム順に並べた更新リスト（v1.6.10） |
@@ -346,21 +346,9 @@ hook = HookRegistry.create("aircraft_trail", {})
 
 #### 共通レジストリの理由
 
-![図7. フックの探索とプロセス内の状態](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-29.png)
+メインプロセスは、エントリーポイント `detect_meteors.hook`、`~/.detect_meteors/hook_plugins/` 内のファイル、実行時登録からフックのクラスを選びます。1.6.12 からは、`spawn` で起動したワーカも選択済みのクラスを使い、バッチごとにペア処理用のフックを生成します。実行時に登録したクラスをワーカで使うには、インポート可能である必要があります。詳細は [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]] を参照してください。
 
-**図7. フックの探索とプロセス内の状態**
-
-**1. インストール済み**　エントリーポイントは `detect_meteors.hook` です。
-
-**2. ローカル**　`~/.detect_meteors/hook_plugins/*.py` を探索し、名前検索と設定から、選択した順序付きフックのインスタンスを生成します。
-
-**3. 実行時登録とプロセス**　`HookRegistry.register()` はプロセス内で有効です。並列ペアのフックはバッチ呼び出しごとにインスタンスと状態を持ち、出力・並べ替え結果のフックはメインプロセスで動きます。ワーカ探索は実行時登録の継承に依存できません。
-
-フックもほかのプラグインと同じ仕組みで探索します。探索先はエントリーポイント `detect_meteors.hook` と `~/.detect_meteors/hook_plugins/` で、同じプロセス内なら実行時登録による上書きも使えます。
-
-並列処理では、実行時登録が新しいワーカへ引き継がれることを前提にせず、ワーカ側でも探索できるクラスを用意します。画像ペアのフックの状態は各バッチ呼び出し内で共有し、最終的な系列解析はメインプロセスでフレーム順に並べた結果に対して行います。
-
-#### 実行プロセスとインスタンスの生存期間（v1.6.11）
+#### 実行プロセスとインスタンスの生存期間
 
 | コールバック | 実行プロセス | インスタンスの生存期間 |
 | --- | --- | --- |
@@ -388,23 +376,29 @@ config = PipelineConfig(
 
 ### 8.7 エラー方針
 
-![図8. フックの失敗: 伝播するか、警告して続行するか](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-30.png)
+![図7. フックのエラー処理](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-30.png)
 
-**図8. フックの失敗: 伝播するか、警告して続行するか**
+**図7. フックのエラー処理**
 
 **1. `raise`（既定）**　失敗を `MeteorHookError` に包んで伝播させ、処理を停止します。
 
-**2. `warn`**　警告を記録して続行します。失敗前の変更は巻き戻しません。この方針はパイプラインのプラグインフックと出力ライフサイクルメソッドに適用します。通知処理内で通信エラーを処理することもできますが、変換・フィルタの失敗は結果の妥当性に影響し得ます。
+**2. `warn`**　警告を記録し、最後に受け入れた値で続行します。フックが入力をその場で書き換えた場合、その変更は残ることがあります。
 
-`raise` では、フックの例外を `MeteorHookError` に包んで呼び出し元へ伝えます。`warn` では警告をログに残して続行しますが、失敗前に行った変更は元に戻しません。
+この方針はパイプラインフックと出力ライフサイクルコールバックの例外に適用します。1.6.12 からは、次のフックで戻り値が不正な場合にも適用します。
 
-通知だけのフックなら、通信エラーをその中で処理して検出を続ける設計も可能です。一方、必須の選別や変換が失敗した場合は、後続の結果が有効とは限りません。どの処理の失敗を許容できるかに応じて選択します。
+| フック | 受け付ける戻り値 |
+| --- | --- |
+| `on_image_loaded` | 正規化できる `InputContext`。中には対応する画像が必要です。従来どおり NumPy 配列、Pillow 画像、PyTorch テンソルを直接返すこともできます。 |
+| `on_detection_complete` | スキーマバージョン1に正規化できる `DetectionResult`。 |
+| `on_batch_results_sorted`、`on_all_detections_sorted` | スキーマバージョン1の `SortedDetection` だけを含むリスト。空リストも有効です。リストを返す際はフレーム順を保ちます。 |
+
+フレーム順の結果について、パイプラインは各要素の型と版を検証し、順序はフック側で保ちます。検出器自体が互換性のない結果を返すと `MeteorDetectorCompatibilityError` で停止します。`on_detection_complete` の戻り値が不正な場合は `hook_error_mode` に従います。
 
 v1.6.11 では並列処理の候補保存・`OutputResult` 正規化の失敗について、元の例外を呼び出し元へ伝播するよう修正しました。`save_candidate()` はコールバックではないため、`warn` でも保存失敗を抑制せず、当該候補を処理済みに記録しません。検出器単体の解析・調整ではフックを実行せず、有効なフック設定があれば、実行前に明示的に解除する必要があります。[[見逃し解析とパラメータ調整|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning (日本語)]] も参照してください。
 
 ### 8.8 フック実装例
 
-以下の例では、`DataclassHook` に設定型を定義し、ファイル名による選別と各段階のログ記録を追加しています。可変値の既定値には `default_factory` を使います。外部への計測値送信は行いません。ワーカからも利用する場合は、フック用ディレクトリに保存するか、エントリーポイントを定義します。
+以下の例では、`DataclassHook` に設定型を定義し、ファイル名による選別と各段階のログ記録を追加しています。可変値の既定値には `default_factory` を使います。外部への計測値送信は行いません。フック用ディレクトリに保存するか、エントリーポイントを定義するか、インポート可能なモジュールからクラスを登録します。
 
 最終フックで加えた任意の `extras` が、すべて進捗ファイルに保存されるわけではありません。組み込みの進捗保存で専用の統合処理があるのは、候補詳細の `extras["aircraft"]` です。
 
@@ -468,11 +462,11 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 - [[画像処理アルゴリズム概説|Technical Processing Overview (日本語)]]
 - [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
-- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.6_ja.md)
-- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/schema.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/pipeline.py)
-- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/hooks/base.py)
+- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
+- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6_ja.md)
+- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/schema.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
+- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/hooks/base.py)
 
 ### PLUGIN_AUTHOR_GUIDE のフック説明
 
@@ -487,7 +481,7 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 
 ## 文書の版
 
-確認版: 2026-11-07、ソフトウェア1.6.11。
+確認版: 2026-11-11、ソフトウェア1.6.12。
 
 前のページ: [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]
 
@@ -498,7 +492,8 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 | 2025-12 | 検出器契約と初期フックの概要 |
 | 2026-10-06 | ソース照合、契約・例の修正、順序付きフック、日本語版 |
 | 2026-11-07 | 1.6.11 の保存例外、インスタンス生存期間、解析の適用範囲、日英用語の統一 |
+| 2026-11-11 | 1.6.12 のワーカでのフック選択、戻り値の検証、検出器の互換性エラー |
 
 ---
 
-最終確認: 2026-11-07 · 対象ソフトウェア: 1.6.11
+最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12

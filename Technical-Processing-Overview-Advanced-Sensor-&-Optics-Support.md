@@ -364,7 +364,7 @@ The projection and its radial derivative are given in section 5.2; the distincti
 
 ### Medium Format Photography
 
-The preset table is implementation data, not a substitute for a manufacturer’s model-specific sensor specifications. Source: [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/schema.py).
+The preset table is implementation data, not a substitute for a manufacturer’s model-specific sensor specifications. Source: [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/schema.py).
 
 ### Related Documents
 
@@ -372,11 +372,11 @@ The preset table is implementation data, not a substitute for a manufacturer’s
 - [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
 - [[Metadata-Informed Parameter Estimation (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 
-- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/utils.py)
+- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/utils.py)
 
 ## Document Version
 
-Reviewed edition: 2026-11-07, software 1.6.11.
+Reviewed edition: 2026-11-11, software 1.6.12.
 
 Predecessor: [[Metadata-Informed Parameter Estimation (NPF Rule)|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 
@@ -384,4 +384,4 @@ Successor: [[Plugin System Architecture|Technical Processing Overview Plugin Sys
 
 ---
 
-Last reviewed: 2026-11-07 · Software version: 1.6.11
+Last reviewed: 2026-11-11 · Software version: 1.6.12

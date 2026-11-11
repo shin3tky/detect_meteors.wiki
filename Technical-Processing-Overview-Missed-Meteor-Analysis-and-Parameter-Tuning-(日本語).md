@@ -1,8 +1,8 @@
-# 見逃し解析とパラメータ調整（v1.6.11）
+# 見逃し解析とパラメータ調整
 
 [[English|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning]]
 
-ソースタグ `1.6.11` に基づく技術解説です。用語は [[技術用語集|Technical Terminology (日本語)]] に従います。
+ソースタグ `1.6.12` に基づく技術解説です。用語は [[技術用語集|Technical Terminology (日本語)]] に従います。
 
 ## 目的と対象範囲
 
@@ -52,7 +52,7 @@ ROI は、進捗に記録された値を設定ファイルより優先します�
 | `1` | 設定、入力、処理、保存のエラー。 |
 | `2` | 不正なオプションの組み合わせ、または参照画像の欠如（`reference_missing`）。参照不足時は候補判定を行わない。 |
 
-解析では、明示的な `--target`、`--progress-file`、`--debug-image`、情報表示専用モードなど、通常実行用のオプションを受け付けません。組み合わせの詳細は [コマンドリファレンス](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/COMMAND_OPTIONS.md) を参照してください。
+解析では、明示的な `--target`、`--progress-file`、`--debug-image`、情報表示専用モードなど、通常実行用のオプションを受け付けません。組み合わせの詳細は [コマンドリファレンス](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/COMMAND_OPTIONS.md) を参照してください。
 
 ## 2. 計測値と不採用理由の解釈
 
@@ -150,6 +150,8 @@ uv run detect-meteors --config analysis/review-001/session.yaml
 
 保存する `PipelineConfig` には、正確な閾値、実際に使った登録済みローダと直列化可能な設定、組み込み Hough 検出器、固定 ROI を記録します。有効なフックや独自出力ハンドラがある場合は、検出器単体の処理と等価な設定として保存できません。ローダ設定を取得できない場合や、直列化して復元したときに値・型が変わる場合も、エラーになります。
 
+1.6.12 以降に保存した `session.yaml` には、最上位に `schema_version: 1` が入ります。キーがない旧版のセッション設定も `--config` で読み込めます。解析レポートの形式は別に版を管理します。
+
 保存したセッションを実行すると、ワーカ数1の逐次処理で動作します。候補・デバッグ画像・進捗の出力先は `analysis/review-001/run` 配下の専用絶対パスで、上書きは無効です。
 
 `roi_polygon` には、読み込み後の座標で整数の頂点を3点以上記録します。全画像を使う場合は `null` です。`enable_roi_selection: false` により再実行時の対話選択を無効にしますが、既存設定の既定値は引き続き `enable_roi_selection: true` です。通常実行時に `--roi` または `--no-roi` を明示すると、保存済み ROI を上書きできます。
@@ -158,24 +160,26 @@ uv run detect-meteors --config analysis/review-001/session.yaml
 
 ## 5. 信頼性・互換性・検証範囲
 
-v1.6.11 では、並列処理での候補保存・`OutputResult` 正規化の失敗も修正しました。`hook_error_mode: warn` の場合も元の例外を呼び出し元へ伝播し、失敗した候補を処理済みとして記録しません。フックのエラー方針はコールバックの失敗に適用し、候補の永続化には適用しません。ワーカ内のバッチ失敗は従来の扱いを維持します。Bash とネイティブ Zsh の補完には、インストール済みコマンドと解析・調整・保存オプションを追加しました。
+v1.6.11 では、並列処理での候補保存・`OutputResult` 正規化の失敗も修正しました。`hook_error_mode: warn` の場合も元の例外を呼び出し元へ伝播し、失敗した候補を処理済みとして記録しません。Bash とネイティブ Zsh の補完には、インストール済みコマンドと解析・調整・保存オプションを追加しました。
 
-リリース時の検証では、681テストが成功し、期待失敗として残したテストはありません。リファクタリング前後で実画像44ペアの結果が一致することも確認しています。また、リポジトリ内の航空機・流星が混在する12フレームを使い、条件を制御して調整・保存・再実行を検証しました。
+1.6.12 では、通常検出で検出結果に互換性がない場合も停止し、該当ペアを進捗に記録しません。再処理の手順は [[再開機能|System Architecture & Philosophy (日本語)#resume-capability]] を参照してください。
+
+1.6.11 の検証では、681テストが成功し、期待失敗として残したテストはありません。リファクタリング前後で実画像44ペアの結果が一致することも確認しています。また、リポジトリ内の航空機・流星が混在する12フレームを使い、条件を制御して調整・保存・再実行を検証しました。
 
 これらは回帰確認と操作手順の検証であり、一般的な適合率・再現率を示すベンチマークではありません。報告の発端となった `P8136507.ORF` については、直前画像 `P8136506.ORF` が得られていないため、元の画像ペアでの再現には至っていません。
 
-実行時・開発用の依存パッケージも更新しました。バージョン比較と上流のセキュリティ修正の対象範囲は [v1.6.11 変更履歴](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/CHANGELOG_ja.md)、導入と補完設定は [インストールガイド](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/INSTALL_ja.md) を参照してください。
+実行時・開発用の依存パッケージも更新しました。バージョン比較と上流のセキュリティ修正の対象範囲は [v1.6.11 変更履歴](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/CHANGELOG_ja.md)、導入と補完設定は [インストールガイド](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/INSTALL_ja.md) を参照してください。
 
 ## 参考資料
 
 - [[画像処理アルゴリズム概説|Technical Processing Overview (日本語)]]
 - [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]]
-- [リリースノート](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.6_ja.md)
+- [リリースノート](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6_ja.md)
 - [設計・検証記録](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/parameter_analysis_1.6.11_ja.md)
-- [コマンドリファレンス](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/COMMAND_OPTIONS.md)
-- [Hough 計測・判定実装](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/detectors/hough_analysis.py)
-- [再現 API](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/analysis.py)、[調整](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/tuning.py)、[保存](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/analysis_reports.py)
+- [コマンドリファレンス](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/COMMAND_OPTIONS.md)
+- [Hough 計測・判定実装](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_analysis.py)
+- [再現 API](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/analysis.py)、[調整](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/tuning.py)、[保存](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/analysis_reports.py)
 
 ---
 
-最終確認: 2026-11-07 · 対象ソフトウェア: 1.6.11
+最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12

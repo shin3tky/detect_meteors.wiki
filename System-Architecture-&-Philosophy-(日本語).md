@@ -232,7 +232,7 @@ $$
 
 組み込み実装、名前順のエントリーポイント、`~/.detect_meteors/{input,detector,output}_plugins/` 内のファイル名順の実装を、この順に読み込みます。同名のクラスが後から見つかった場合は、警告して無視します。実行時登録は別に管理し、名前検索ではこちらを優先します。名前の大文字・小文字は区別しません。
 
-`get()` はクラスを取得し、`create()` は設定を渡してインスタンスを生成し、`list_available()` は利用可能な名前の一覧を返します。実行時登録は同じプロセス内でのみ有効なので、ワーカでも使うプラグインは探索できる形で用意します。
+`get()` はクラスを取得し、`create()` は設定を渡してインスタンスを生成し、`list_available()` は利用可能な名前の一覧を返します。実行時登録はプロセスごとに管理します。並列ワーカはメインプロセスで選んだクラスを使います。
 
 ## 6. フックシステム
 
@@ -275,9 +275,12 @@ $$
 
 フックはエントリーポイント群 `detect_meteors.hook`、ディレクトリ `~/.detect_meteors/hook_plugins/`、実行時登録から取得します。`hook_error_mode="raise"` が既定で、失敗を `MeteorHookError` で包んで伝播します。`"warn"` は警告して続行します。失敗した変換や分析を省略してよいかに応じて選んでください。
 
+1.6.12 では、画像・検出結果・フレーム順の結果を扱うフックの戻り値が不正な場合にも、この方針を適用します。`warn` では最後に受け入れた値を後続のフックに渡します。入力をその場で書き換えた場合、その変更は残ることがあります。受け付ける戻り値の型は [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]] を参照してください。
+
 ### 6.5 パイプライン設定
 
 ```yaml
+schema_version: 1
 target_folder: ./rawfiles
 output_folder: ./candidates
 debug_folder: ./debug_masks
@@ -294,7 +297,9 @@ hooks:
 hook_error_mode: raise
 ```
 
-`--config pipeline.yaml` で設定ファイルを読み込みます。CLI で明示した値があればそちらを優先し、指定のない項目には組み込みの既定値を使います。この例の `aircraft_trail` は、組み込みで利用できるフックです。
+`--config pipeline.yaml` または `--config pipeline.json` で設定ファイルを読み込みます。1.6.12 では、最上位の `schema_version` に整数の `1` を指定できます。キーを省略した既存ファイルも形式のバージョン1として読み込み、それ以外の値を明示すると `MeteorConfigError` になります。CLI で明示した値をファイルより優先し、指定のない項目には組み込みの既定値を使います。
+
+Python からファイルに書き出すテキストを作るには、`meteor_core.config_io.dump_pipeline_config(config, format="yaml")` または `format="json"` を使います。`PipelineConfig.to_dict()` は従来どおりメモリ上の設定を辞書で返します。設定ファイルの形式は、アプリのリリース番号や、プラグイン間のデータ、進捗 JSON、解析レポートの形式とは独立して版を管理します。 [設定の読み書きの実装](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/config_io.py)
 
 # 第 III 部: 実装と発展
 
@@ -304,15 +309,23 @@ hook_error_mode: raise
 
 `ProcessPoolExecutor` はバッチを複数プロセスに配分します。Python の処理を複数コアで同時に実行できますが、デコード、ディスク I/O、プロセス起動、結果転送が速度を制限します。メモリに応じたバッチサイズの自動設定は任意で、利用可能なメモリから容量を推定するものです。ページングが絶対に起きない保証はありません。
 
+`spawn` で起動したワーカは、メインプロセスで選んだプラグインクラスとスキーマコンバータを読み込みます。各バッチでローダと検出器の状態を復元し、選択済みのクラスと設定からペア処理用のフックを作ります。インポートと直列化の要件は [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]] を参照してください。
+
+<a id="resume-capability"></a>
+
 ### 7.2 再開機能
 
 `ProgressManager` は、進捗、パラメータ、ROI、結果の詳細を JSON に保存します。書き込み時は一時ファイルを作成してから置き換え、SHA-256 のパラメータハッシュで設定変更を検出します。再開時には記録済みのファイル名を処理対象から外します。
 
 この仕組みは中断からの復旧に使いますが、各対象を厳密に1回だけ処理すること（exactly-once）、元ファイルの同一性、設定全体の等価性まで保証するものではありません。
 
+検出器が互換性のない結果を返すと、逐次・並列のどちらでも `MeteorDetectorCompatibilityError` で停止します。エラーには検出器名、対象フレーム、期待するスキーマの版が含まれます。エラーになったペアは進捗に記録せず、有効な結果で候補なしと判定したペアは処理済みとして記録します。検出器またはコンバータを修正し、再開が有効な状態（既定）で、同じ進捗ファイルと検出設定を使って再実行してください。並列処理では、同じバッチに含まれる未記録のペアも再処理されることがあります。
+
+旧版が互換性のない結果を「候補なし」として記録済みの場合は、`--progress-file` で新しいパスを指定すると、元の記録を残したまま該当フレームを再処理できます。 [再開手順](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6_ja.md#version-1612)
+
 ### 7.3 保守と配布
 
-プロジェクト設定は `pyproject.toml` に集約しています。開発には uv、Ruff、v1.6.8 で導入された ty を使い、対応 Python は3.12と3.13です。UI は英語と日本語に対応します。言語は CLI のロケール指定 → `DETECT_METEORS_LOCALE` → 英語の順に決まり、OS のロケールは自動選択しません。ログや例外本文は原則として英語ですが、診断レポートの見出しは翻訳できます。
+プロジェクト設定は `pyproject.toml` に集約しています。開発には uv、Ruff、ty（1.6.12 では 0.0.100）を使い、対応 Python は3.12と3.13です。開発者向けガイドでは VS Code と PyCharm のインタープリタ設定を説明しています。UI は英語と日本語に対応します。言語は CLI のロケール指定 → `DETECT_METEORS_LOCALE` → 英語の順に決まり、OS のロケールは自動選択しません。ログや例外本文は原則として英語ですが、診断レポートの見出しは翻訳できます。
 
 ### 7.4 見逃し解析とセッション再実行（v1.6.11）
 
@@ -321,6 +334,10 @@ hook_error_mode: raise
 `roi_polygon` と `enable_roi_selection` により固定 ROI を設定に保存できます。保存セッションは逐次処理と専用出力先を使い、通常検出として別途起動します。また並列の候補保存・出力結果正規化に失敗した場合も、逐次処理と同じく元の例外を伝播し、失敗した候補を処理済みにしません。`hook_error_mode: warn` も保存失敗を抑制しません。
 
 実行手順と制約は [[見逃し解析とパラメータ調整|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning (日本語)]] を参照してください。
+
+### 7.5 2.x に向けた互換性の基準
+
+2.x のロードマップでは、設定ファイル、プラグインの探索とデータ契約、フックの順序と実行範囲、エラー後の再開について、1.x の動作を互換性の基準にしています。複数検出器の連結や新しい処理段階は、明示的に有効にする機能として計画されています。 [ロードマップ](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/ROADMAP.md#1x-contract-to-preserve)
 
 ## 8. 変更履歴
 
@@ -336,6 +353,7 @@ hook_error_mode: raise
 | 1.6.7–1.6.8 | ロードマップと対応 Python の明確化、ty と型の修正 |
 | 1.6.10 | 順序付きフックと航空機の注釈（1.6.9 は欠番） |
 | 1.6.11 | 見逃し解析、計算予算付きパラメータ探索、解析結果・セッション設定の保存、保存例外の伝播修正 |
+| 1.6.12 | 設定ファイルの版管理、ワーカへのプラグイン選択の引き継ぎ、検出器エラーからの再開、フックの戻り値検証 |
 
 ## 9. 結論
 
@@ -352,13 +370,14 @@ hook_error_mode: raise
 - [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]
 - [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
-- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.5.md)
-- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.6_ja.md)
-- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/detectors/hough_default.py)
-- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/utils.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/pipeline.py)
+- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
+- [開発者向けインストールガイド](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/INSTALL_DEV_ja.md)
+- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.5.md)
+- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6_ja.md)
+- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_default.py)
+- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/utils.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
 
 ---
 
-最終確認: 2026-11-07 · 対象ソフトウェア: 1.6.11
+最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12

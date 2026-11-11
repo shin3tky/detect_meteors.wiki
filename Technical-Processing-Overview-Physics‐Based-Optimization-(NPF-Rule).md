@@ -2,7 +2,7 @@
 
 [[日本語|Technical Processing Overview Physics‐Based Optimization (NPF Rule) (日本語)]]
 
-Reviewed against v1.6.11 (source tag: `1.6.11`). Version numbers attached to features describe their introduction, not the current API contract.
+Reviewed against v1.6.12 (source tag: `1.6.12`). Version numbers attached to features describe their introduction, not the current API contract.
 
 Terminology and notation follow the [[Technical Terminology|Technical Terminology]] page. Code identifiers and existing page URLs retain their spelling.
 
@@ -266,7 +266,7 @@ Metadata makes parameter setup explicit. NPF and approximate star motion provide
 
 ### Astronomical Physics
 
-The stellar and hypothetical meteor calculations are defined in sections 4–5. They should not be treated as measured distributions of meteor speed or altitude. Source implementation: [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/utils.py).
+The stellar and hypothetical meteor calculations are defined in sections 4–5. They should not be treated as measured distributions of meteor speed or altitude. Source implementation: [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/utils.py).
 
 ### Related Documents
 
@@ -274,9 +274,9 @@ The stellar and hypothetical meteor calculations are defined in sections 4–5. 
 - [[Auto‐Parameter Estimation (Empirical)|Technical Processing Overview Auto‐Parameter Estimation (Empirical)]]
 - [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
 
-- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/image_io.py)
-- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/detect_meteors_cli.py)
+- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/image_io.py)
+- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/detect_meteors_cli.py)
 
 ---
 
-Last reviewed: 2026-11-07 · Software version: 1.6.11
+Last reviewed: 2026-11-11 · Software version: 1.6.12

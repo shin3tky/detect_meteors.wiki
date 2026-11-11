@@ -374,7 +374,7 @@ uv run detect-meteors --auto-params --sensor-type MFT
 
 ### 中判の設定
 
-プリセット表は実装のデータであり、メーカーの機種別センサ仕様の代わりではありません。ソースは [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/schema.py) です。
+プリセット表は実装のデータであり、メーカーの機種別センサ仕様の代わりではありません。ソースは [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/schema.py) です。
 
 ### 関連文書
 
@@ -382,11 +382,11 @@ uv run detect-meteors --auto-params --sensor-type MFT
 - [[パラメータの自動推定（経験則）|Technical Processing Overview Auto‐Parameter Estimation (Empirical) (日本語)]]
 - [[撮影メタデータに基づくパラメータ推定（NPF ルール）|Technical Processing Overview Physics‐Based Optimization (NPF Rule) (日本語)]]
 
-- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/utils.py)
+- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/utils.py)
 
 ## 文書の版
 
-確認版: 2026-11-07、ソフトウェア1.6.11。
+確認版: 2026-11-11、ソフトウェア1.6.12。
 
 前のページ: [[撮影メタデータに基づくパラメータ推定（NPF ルール）|Technical Processing Overview Physics‐Based Optimization (NPF Rule) (日本語)]]
 
@@ -394,4 +394,4 @@ uv run detect-meteors --auto-params --sensor-type MFT
 
 ---
 
-最終確認: 2026-11-07 · 対象ソフトウェア: 1.6.11
+最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12

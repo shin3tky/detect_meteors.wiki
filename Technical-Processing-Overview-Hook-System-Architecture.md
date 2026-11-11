@@ -10,7 +10,7 @@ Figures are schematic illustrations. The numbered notes specify the operations, 
 
 ### Abstract
 
-v1.6.1 introduced context/result dataclasses, `ImageLike`, diagnostics, and schema versions. v1.6.4 added output lifecycle methods; v1.6.6 added registry-managed pipeline hooks. v1.6.10 added lightweight ordered-result hooks and aircraft annotations. This page explains the design and current execution semantics, including multiprocessing and compatibility limits. Tooling moved to uv/Ruff in v1.6.0 and added ty in v1.6.8.
+v1.6.1 introduced context/result dataclasses, `ImageLike`, diagnostics, and schema versions. v1.6.4 added output lifecycle methods; v1.6.6 added registry-managed pipeline hooks. v1.6.10 added lightweight ordered-result hooks and aircraft annotations. v1.6.12 carries selected hook classes into workers and validates returns from image, detection, and sorted-result hooks. Tooling moved to uv/Ruff in v1.6.0 and added ty in v1.6.8.
 
 ## Table of Contents
 
@@ -303,11 +303,11 @@ Pipeline hooks are independently registered plugins. Output lifecycle hooks are 
 | Method | Return / purpose |
 | --- | --- |
 | `on_file_found(filepath)` | bool: keep/drop normalized absolute file path |
-| `on_image_loaded(InputContext)` | Updated context after loading/normalization |
-| `on_detection_complete(result, context)` | Updated normalized DetectionResult |
+| `on_image_loaded(InputContext)` | Updated `InputContext` or a supported bare image |
+| `on_detection_complete(result, context)` | Updated `DetectionResult` that can be normalized |
 | `on_output_saved(OutputResult)` | None; observe handler return, including skipped saves |
-| `on_batch_results_sorted(list[SortedDetection])` | Updated list in the same batch order (v1.6.10) |
-| `on_all_detections_sorted(list[SortedDetection])` | Updated list in global frame order (v1.6.10) |
+| `on_batch_results_sorted(list[SortedDetection])` | Updated list preserving batch frame order (v1.6.10) |
+| `on_all_detections_sorted(list[SortedDetection])` | Updated list preserving current-run frame order (v1.6.10) |
 
 Sorted hooks run in the main process after output/progress. Parallel batch arrival remains completion order, with sorting only within each batch. Sequential batches contain one pair. Final sorting covers results processed in the current invocation, including non-candidates, excluding failures without frame indices; resume does not reconstruct earlier results and Ctrl-C skips final analysis. Sorted hooks should annotate `extras`, not try to reverse candidate saving or counts. The built-in `aircraft_trail` annotates continuity and does not change candidate decisions; its `likelihood_threshold` is currently unused.
 
@@ -326,21 +326,9 @@ hook = HookRegistry.create("aircraft_trail", {})
 
 `register()` adds a process-local class override; `discover()` finds available classes. Neither operation automatically enables every hook for a pipeline.
 
-#### Why a Centralized Registry?
+Entry points (`detect_meteors.hook`), files in `~/.detect_meteors/hook_plugins/`, and runtime registration provide classes for the main process to select. Since v1.6.12, spawned workers use the selected classes and instantiate their own pair hooks per batch. For a runtime override to work in a worker, its class must be importable. See [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]] for worker setup.
 
-![Figure 7. Hook discovery and process-local state](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-29.png)
-
-**Figure 7. Hook discovery and process-local state**
-
-**1 — Installed.** Entry points use `detect_meteors.hook`.
-
-**2 — Local.** Discover `~/.detect_meteors/hook_plugins/*.py`; name lookup plus configuration creates ordered selected hook instances.
-
-**3 — Runtime and processes.** `HookRegistry.register()` is process-local. Parallel pair hooks have batch-call-local instances/state; output and sorted-result hooks run in the main process. Worker discovery must not depend on inherited runtime registration.
-
-Entry points (`detect_meteors.hook`), `~/.detect_meteors/hook_plugins/`, and runtime overrides use the same lookup pattern as other plugins. For parallel processing, use discoverable classes rather than relying on a runtime registration being inherited by spawned workers. Stateful pair hooks have batch-call-local state in the executing process; final sorted hooks supply an ordered main-process view.
-
-#### Process Placement and Instance Lifetime (v1.6.11)
+#### Process Placement and Instance Lifetime
 
 | Callback | Process | Instance lifetime |
 | --- | --- | --- |
@@ -368,21 +356,29 @@ config = PipelineConfig(
 
 ### 8.7 Error Handling Strategy
 
-![Figure 8. Hook errors: propagate or warn and continue](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-30.png)
+![Figure 7. Hook error handling](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/technical-walkthrough/figure-30.png)
 
-**Figure 8. Hook errors: propagate or warn and continue**
+**Figure 7. Hook error handling**
 
 **1 — `raise` (default).** Wrap failure as `MeteorHookError` and propagate it, stopping processing.
 
-**2 — `warn`.** Log a warning and continue; changes made before failure are not rolled back. The policy covers pipeline plugin hooks and output lifecycle methods. A notifier may catch its own transport errors; transform/filter failures can change result validity.
+**2 — `warn`.** Log a warning and continue with the last accepted value. In-place changes made by the failing hook may remain.
 
-`raise` wraps a hook failure in `MeteorHookError` and propagates it; `warn` logs and continues. For notification-only hooks, local exception handling can preserve results. For essential filters or transformations, silently skipping a failure may invalidate the run, so choose policy deliberately. “Warn” does not roll back changes a hook made before failing.
+The policy applies to exceptions from pipeline hooks and output lifecycle callbacks. Starting in v1.6.12, it also applies to invalid returns from these transformation hooks.
+
+| Hook | Accepted return |
+| --- | --- |
+| `on_image_loaded` | An `InputContext` that can be normalized and contains a supported image, or a legacy bare NumPy array, Pillow image, or PyTorch tensor. |
+| `on_detection_complete` | A `DetectionResult` that can be normalized to schema version 1. |
+| `on_batch_results_sorted`, `on_all_detections_sorted` | A list containing only `SortedDetection` values of schema version 1. An empty list is valid. Preserve frame order when returning a list. |
+
+The pipeline validates the type and version of each sorted entry. The hook is responsible for preserving order. When the detector itself returns an incompatible result, the run stops with `MeteorDetectorCompatibilityError`. An incompatible return from `on_detection_complete` follows `hook_error_mode`.
 
 In v1.6.11, parallel candidate-save and `OutputResult` normalization failures propagate the original exception to the caller. `save_candidate()` is not a lifecycle callback: `warn` does not suppress persistence failures or mark the failed candidate as processed. Detector-only analysis/tuning does not invoke hooks and requires active configurations to be explicitly cleared. See [[Missed-Meteor Analysis and Parameter Tuning|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning]].
 
 ### 8.8 Hook Implementation Example
 
-This example has a declared configuration type, stores it through `DataclassHook`, and supplies safe mutable defaults. It filters filenames and logs lifecycle events; it does not send external telemetry. Save it in the hook directory or declare an entry point for worker discovery. Arbitrary sorted `extras` are not automatically persisted by the built-in progress writer; the current special merge covers `extras["aircraft"]` for candidate details.
+This example has a declared configuration type, stores it through `DataclassHook`, and supplies safe mutable defaults. It filters filenames and logs lifecycle events; it does not send external telemetry. Save it in the hook directory, declare an entry point, or register the class from an importable module. Arbitrary sorted `extras` are not automatically persisted by the built-in progress writer; the current special merge covers `extras["aircraft"]` for candidate details.
 
 ```python
 from dataclasses import dataclass, field
@@ -444,11 +440,11 @@ Optional hooks filter, transform, observe, and annotate. v1.6.10’s ordered res
 - [[Technical Processing Overview|Technical Processing Overview]]
 - [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/PLUGIN_AUTHOR_GUIDE.md)
-- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.6.md)
-- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/schema.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/pipeline.py)
-- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/hooks/base.py)
+- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE.md)
+- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6.md)
+- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/schema.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
+- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/hooks/base.py)
 
 ### Hook System References (from PLUGIN_AUTHOR_GUIDE)
 
@@ -463,7 +459,7 @@ The guide includes discovery, file/image/result/output hooks, and sorted-result 
 
 ## Document Version
 
-Reviewed edition: 2026-11-07, software 1.6.11.
+Reviewed edition: 2026-11-11, software 1.6.12.
 
 Predecessor: [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
 
@@ -474,7 +470,8 @@ Predecessor: [[Plugin System Architecture|Technical Processing Overview Plugin S
 | 2025-12 | Detector contract and initial hook overview |
 | 2026-10-06 | Source review, corrected contracts/examples, sorted hook semantics, Japanese edition |
 | 2026-11-07 | v1.6.11 persistence errors, instance lifetimes, analysis scope, bilingual terminology |
+| 2026-11-11 | v1.6.12 worker hook selection, return validation, and detector compatibility errors |
 
 ---
 
-Last reviewed: 2026-11-07 · Software version: 1.6.11
+Last reviewed: 2026-11-11 · Software version: 1.6.12

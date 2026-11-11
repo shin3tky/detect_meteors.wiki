@@ -2,7 +2,7 @@
 
 [[English|Technical Processing Overview Physics‐Based Optimization (NPF Rule)]]
 
-本ページでは、ソースタグ `1.6.11` の実装を説明します。各節のバージョン番号は、その機能を初めて導入した版を示します。
+本ページでは、ソースタグ `1.6.12` の実装を説明します。各節のバージョン番号は、その機能を初めて導入した版を示します。
 
 用語・記号の定義は [[技術用語集|Technical Terminology (日本語)]] を参照してください。
 
@@ -270,7 +270,7 @@ CLI で明示した閾値は、その項目だけ自動推定から除外しま�
 
 ### 天文のモデル
 
-恒星像の移動と仮想的な流星運動の計算は第4〜5節で定義しています。流星の速度や高度の観測分布としては扱わないでください。実装は [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/utils.py) を参照してください。
+恒星像の移動と仮想的な流星運動の計算は第4〜5節で定義しています。流星の速度や高度の観測分布としては扱わないでください。実装は [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/utils.py) を参照してください。
 
 ### 関連文書
 
@@ -278,9 +278,9 @@ CLI で明示した閾値は、その項目だけ自動推定から除外しま�
 - [[パラメータの自動推定（経験則）|Technical Processing Overview Auto‐Parameter Estimation (Empirical) (日本語)]]
 - [[センサと光学系への対応|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]]
 
-- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/image_io.py)
-- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/detect_meteors_cli.py)
+- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/image_io.py)
+- [detect_meteors_cli.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/detect_meteors_cli.py)
 
 ---
 
-最終確認: 2026-11-07 · 対象ソフトウェア: 1.6.11
+最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12

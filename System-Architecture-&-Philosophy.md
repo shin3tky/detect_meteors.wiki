@@ -2,7 +2,7 @@
 
 [[日本語|System Architecture & Philosophy (日本語)]]
 
-Reviewed against v1.6.11 (source tag: `1.6.11`). Version numbers attached to features describe their introduction, not the current API contract.
+Reviewed against v1.6.12 (source tag: `1.6.12`). Version numbers attached to features describe their introduction, not the current API contract.
 
 Terminology and notation follow the [[Technical Terminology|Technical Terminology]] page. Code identifiers and existing page URLs retain their spelling.
 
@@ -226,7 +226,7 @@ Contracts carry schema version 1. Schema normalizers accept the current version 
 
 ### 5.3 Registry and Discovery
 
-Discovery loads built-ins first, then entry points sorted by name, then files sorted by name in `~/.detect_meteors/{input,detector,output}_plugins/`. Later duplicates warn and are ignored. Runtime registration is a separate override map with precedence during lookup. Names are case-insensitive. `get()` returns a class, `create()` makes a configured instance, and `list_available()` lists names. Runtime registration is process-local; worker plugins should be discoverable.
+Discovery loads built-ins first, then entry points sorted by name, then files sorted by name in `~/.detect_meteors/{input,detector,output}_plugins/`. Later duplicates warn and are ignored. Runtime registration is a separate override map with precedence during lookup. Names are case-insensitive. `get()` returns a class, `create()` makes a configured instance, and `list_available()` lists names. Runtime registration is process-local. Parallel workers use the classes already selected by the main process.
 
 ## 6. Hook System
 
@@ -269,9 +269,12 @@ The last two hooks were added in v1.6.10 and run in the main process after outpu
 
 Hooks use entry-point group `detect_meteors.hook`, directory `~/.detect_meteors/hook_plugins/`, or runtime registration. `hook_error_mode="raise"` is the default and wraps failures in `MeteorHookError`; `"warn"` logs and continues. Choose the mode according to whether a failed transformation or analysis can be safely skipped.
 
+In v1.6.12, invalid returns from image, detection-result, and sorted-result hooks follow this same policy. In `warn` mode, the next hook receives the last accepted value. In-place changes can still be visible. See [[Hook System Architecture|Technical Processing Overview Hook System Architecture]] for the accepted return types.
+
 ### 6.5 Pipeline Configuration
 
 ```yaml
+schema_version: 1
 target_folder: ./rawfiles
 output_folder: ./candidates
 debug_folder: ./debug_masks
@@ -288,7 +291,9 @@ hooks:
 hook_error_mode: raise
 ```
 
-Load with `--config pipeline.yaml`. Explicit CLI values take precedence over the configuration file; unspecified fields use built-in defaults. The example uses an available hook, rather than an unimplemented telemetry plugin.
+Load YAML or JSON with `--config pipeline.yaml` or `--config pipeline.json`. Version 1.6.12 accepts the top-level integer `schema_version: 1` and treats files without the key as version 1. Other explicit values raise `MeteorConfigError`. Explicit CLI options override file settings, and missing settings use built-in defaults.
+
+Use `meteor_core.config_io.dump_pipeline_config(config, format="yaml")` or `format="json"` to produce versioned file text. `PipelineConfig.to_dict()` continues to return the in-memory settings shape. Pipeline file versions are independent of the application release, plugin payloads, progress JSON, and analysis reports. [Configuration implementation](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/config_io.py)
 
 # Part III: Implementation and Evolution
 
@@ -298,13 +303,21 @@ Load with `--config pipeline.yaml`. Explicit CLI values take precedence over the
 
 `ProcessPoolExecutor` distributes batches across processes. This permits concurrent Python execution across cores; decoding, disk I/O, process startup, and result transfer can limit speed. Automatic batch sizing is optional and estimates available-memory capacity; it cannot guarantee that paging never occurs.
 
+With `spawn`, workers load the plugin classes and schema converters chosen by the main process. Each batch restores serialized loader and detector state and creates its pair hooks from the selected classes and settings. See [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]] for import and serialization requirements.
+
+<a id="resume-capability"></a>
+
 ### 7.2 Resume Capability
 
 `ProgressManager` stores JSON progress, parameters, ROI information, and result details. Writes use a temporary file and replacement; a SHA-256 parameter hash helps detect changed settings. Resume skips recorded filenames. This improves recovery from interruption but is not a guarantee of exactly-once processing, source-file identity, or full configuration equivalence.
 
+An incompatible result from the detector raises `MeteorDetectorCompatibilityError` in sequential and parallel runs. The error identifies the detector, frame, and expected schema version. The failing pair stays unrecorded, while a valid non-candidate counts as processed. After fixing the detector or converter, rerun with the same progress file and detection settings, with resume enabled (the default). In parallel, other unrecorded pairs from the failed batch may also be retried.
+
+If an older release already recorded an incompatible result as a non-candidate, use `--progress-file` with a new path to process that frame again and retain the original record. [Recovery instructions](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6.md#version-1612)
+
 ### 7.3 Maintainability and Deployment
 
-Project configuration uses `pyproject.toml`. Development uses uv, Ruff, and ty (introduced in v1.6.8); supported Python versions are 3.12 and 3.13. The user interface supports English and Japanese. CLI locale → `DETECT_METEORS_LOCALE` → English determines language; the operating-system locale is not automatically selected. Logs and exception text generally remain English, while diagnostic-report labels can be localized.
+Project configuration uses `pyproject.toml`. Development uses uv, Ruff, and ty (updated to 0.0.100 in v1.6.12); supported Python versions are 3.12 and 3.13. The developer guide covers interpreter setup in VS Code and PyCharm. The user interface supports English and Japanese. CLI locale → `DETECT_METEORS_LOCALE` → English determines language; the operating-system locale is not automatically selected. Logs and exception text generally remain English, while diagnostic-report labels can be localized.
 
 ### 7.4 Missed-Meteor Analysis and Session Replay (v1.6.11)
 
@@ -313,6 +326,10 @@ Project configuration uses `pyproject.toml`. Development uses uv, Ruff, and ty (
 `roi_polygon` and `enable_roi_selection` persist fixed ROI in configuration. Exported sessions use sequential processing and dedicated output paths, and start as separate normal runs. Parallel candidate-save and output-result normalization failures now propagate the original exception like sequential processing, without marking the failed candidate as processed. `hook_error_mode: warn` does not suppress persistence failures.
 
 See [[Missed-Meteor Analysis and Parameter Tuning|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning]] for the workflow and limitations.
+
+### 7.5 Compatibility Baseline for 2.x
+
+The 2.x roadmap uses the 1.x behavior of configuration files, plugin discovery and data contracts, hook order and scope, and error recovery as its compatibility baseline. Multi-detector chains and new pipeline stages are planned as opt-in features. [Roadmap](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/ROADMAP.md#1x-contract-to-preserve)
 
 ## 8. Version History
 
@@ -328,6 +345,7 @@ See [[Missed-Meteor Analysis and Parameter Tuning|Technical Processing Overview 
 | 1.6.7–1.6.8 | Roadmap and supported Python clarification; ty and type fixes |
 | 1.6.10 | Sorted hooks and aircraft annotations (1.6.9 skipped) |
 | 1.6.11 | Missed-meteor analysis, budget-constrained parameter search, analysis/session export, save-error propagation fix |
+| 1.6.12 | Versioned pipeline files, consistent worker plugin selection, detector error recovery, and hook return validation |
 
 ## 9. Conclusion
 
@@ -342,13 +360,14 @@ Temporal differencing and geometric filters provide a practical way to shortlist
 - [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
 - [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/PLUGIN_AUTHOR_GUIDE.md)
-- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.5.md)
-- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/RELEASE_NOTES_1.6.md)
-- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/detectors/hough_default.py)
-- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/utils.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.11/meteor_core/pipeline.py)
+- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE.md)
+- [Developer installation guide](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/INSTALL_DEV.md)
+- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.5.md)
+- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6.md)
+- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_default.py)
+- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/utils.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
 
 ---
 
-Last reviewed: 2026-11-07 · Software version: 1.6.11
+Last reviewed: 2026-11-11 · Software version: 1.6.12
