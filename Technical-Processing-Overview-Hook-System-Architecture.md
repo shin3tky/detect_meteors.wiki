@@ -440,11 +440,11 @@ Optional hooks filter, transform, observe, and annotate. v1.6.10’s ordered res
 - [[Technical Processing Overview|Technical Processing Overview]]
 - [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE.md)
-- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6.md)
-- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/schema.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
-- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/hooks/base.py)
+- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/PLUGIN_AUTHOR_GUIDE.md)
+- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/RELEASE_NOTES_1.6.md)
+- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/schema.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/pipeline.py)
+- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/hooks/base.py)
 
 ### Hook System References (from PLUGIN_AUTHOR_GUIDE)
 
@@ -459,7 +459,7 @@ The guide includes discovery, file/image/result/output hooks, and sorted-result 
 
 ## Document Version
 
-Reviewed edition: 2026-11-11, software 1.6.12.
+Reviewed edition: 2026-11-16, software 1.6.13.
 
 Predecessor: [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
 
@@ -474,4 +474,4 @@ Predecessor: [[Plugin System Architecture|Technical Processing Overview Plugin S
 
 ---
 
-Last reviewed: 2026-11-11 · Software version: 1.6.12
+Last reviewed: 2026-11-16 · Software version: 1.6.13

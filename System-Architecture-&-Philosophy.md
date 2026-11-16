@@ -2,7 +2,7 @@
 
 [[日本語|System Architecture & Philosophy (日本語)]]
 
-Reviewed against v1.6.12 (source tag: `1.6.12`). Version numbers attached to features describe their introduction, not the current API contract.
+Reviewed against v1.6.13 (source tag: `1.6.13`). Version numbers attached to features describe their introduction, not the current API contract.
 
 Terminology and notation follow the [[Technical Terminology|Technical Terminology]] page. Code identifiers and existing page URLs retain their spelling.
 
@@ -291,9 +291,9 @@ hooks:
 hook_error_mode: raise
 ```
 
-Load YAML or JSON with `--config pipeline.yaml` or `--config pipeline.json`. Version 1.6.12 accepts the top-level integer `schema_version: 1` and treats files without the key as version 1. Other explicit values raise `MeteorConfigError`. Explicit CLI options override file settings, and missing settings use built-in defaults.
+Load YAML or JSON with `--config pipeline.yaml` or `--config pipeline.json`. Since v1.6.12, the CLI accepts the top-level integer `schema_version: 1` and treats files without the key as version 1. Other explicit values raise `MeteorConfigError`. Explicit CLI options override file settings, and missing settings use built-in defaults.
 
-Use `meteor_core.config_io.dump_pipeline_config(config, format="yaml")` or `format="json"` to produce versioned file text. `PipelineConfig.to_dict()` continues to return the in-memory settings shape. Pipeline file versions are independent of the application release, plugin payloads, progress JSON, and analysis reports. [Configuration implementation](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/config_io.py)
+Use `meteor_core.config_io.dump_pipeline_config(config, format="yaml")` or `format="json"` to produce versioned file text. `PipelineConfig.to_dict()` continues to return the in-memory settings shape. Pipeline file versions are independent of the application release, plugin payloads, progress JSON, and analysis reports. [Configuration implementation](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/config_io.py)
 
 # Part III: Implementation and Evolution
 
@@ -317,7 +317,7 @@ If an older release already recorded an incompatible result as a non-candidate, 
 
 ### 7.3 Maintainability and Deployment
 
-Project configuration uses `pyproject.toml`. Development uses uv, Ruff, and ty (updated to 0.0.100 in v1.6.12); supported Python versions are 3.12 and 3.13. The developer guide covers interpreter setup in VS Code and PyCharm. The user interface supports English and Japanese. CLI locale → `DETECT_METEORS_LOCALE` → English determines language; the operating-system locale is not automatically selected. Logs and exception text generally remain English, while diagnostic-report labels can be localized.
+Project configuration uses `pyproject.toml`. Development uses uv, Ruff, and ty (updated to 0.0.104 in v1.6.13); supported Python versions are 3.12 and 3.13. The developer guide covers interpreter setup in VS Code and PyCharm. The user interface supports English and Japanese. CLI locale → `DETECT_METEORS_LOCALE` → English determines language; the operating-system locale is not automatically selected. Logs and exception text generally remain English, while diagnostic-report labels can be localized.
 
 ### 7.4 Missed-Meteor Analysis and Session Replay (v1.6.11)
 
@@ -329,7 +329,7 @@ See [[Missed-Meteor Analysis and Parameter Tuning|Technical Processing Overview 
 
 ### 7.5 Compatibility Baseline for 2.x
 
-The 2.x roadmap uses the 1.x behavior of configuration files, plugin discovery and data contracts, hook order and scope, and error recovery as its compatibility baseline. Multi-detector chains and new pipeline stages are planned as opt-in features. [Roadmap](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/ROADMAP.md#1x-contract-to-preserve)
+The 2.x roadmap uses the 1.x behavior of configuration files, plugin discovery and data contracts, hook order and scope, and error recovery as its compatibility baseline. Multi-detector chains and new pipeline stages are planned as opt-in features. [Roadmap](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/ROADMAP.md#1x-contract-to-preserve)
 
 ## 8. Version History
 
@@ -346,6 +346,7 @@ The 2.x roadmap uses the 1.x behavior of configuration files, plugin discovery a
 | 1.6.10 | Sorted hooks and aircraft annotations (1.6.9 skipped) |
 | 1.6.11 | Missed-meteor analysis, budget-constrained parameter search, analysis/session export, save-error propagation fix |
 | 1.6.12 | Versioned pipeline files, consistent worker plugin selection, detector error recovery, and hook return validation |
+| 1.6.13 | Automated distribution builds and post-publication verification, plus NumPy and development tool updates |
 
 ## 9. Conclusion
 
@@ -360,14 +361,14 @@ Temporal differencing and geometric filters provide a practical way to shortlist
 - [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
 - [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE.md)
-- [Developer installation guide](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/INSTALL_DEV.md)
-- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.5.md)
-- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6.md)
-- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_default.py)
-- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/utils.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
+- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/PLUGIN_AUTHOR_GUIDE.md)
+- [Developer installation guide](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/INSTALL_DEV.md)
+- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/RELEASE_NOTES_1.5.md)
+- [docs/RELEASE_NOTES_1.6.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/RELEASE_NOTES_1.6.md)
+- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/detectors/hough_default.py)
+- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/utils.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/pipeline.py)
 
 ---
 
-Last reviewed: 2026-11-11 · Software version: 1.6.12
+Last reviewed: 2026-11-16 · Software version: 1.6.13

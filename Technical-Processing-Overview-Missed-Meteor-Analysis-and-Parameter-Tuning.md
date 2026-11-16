@@ -2,7 +2,7 @@
 
 [[日本語|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning (日本語)]]
 
-Reviewed against source tag `1.6.12`. Terminology follows [[Technical Terminology|Technical Terminology]].
+Reviewed against source tag `1.6.13`. Terminology follows [[Technical Terminology|Technical Terminology]].
 
 ## Purpose and Scope
 
@@ -42,7 +42,7 @@ The summary includes image dimensions, metadata, ROI, parameters, Hough segment-
 | `1` | Configuration, input, processing, or export error. |
 | `2` | Invalid option combination or missing reference (`reference_missing`); a missing reference yields no candidate decision. |
 
-Normal-run options such as explicit `--target`, `--progress-file`, `--debug-image`, and display-only modes are rejected in analysis. See the [command reference](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/COMMAND_OPTIONS.md) for the complete compatibility rules.
+Normal-run options such as explicit `--target`, `--progress-file`, `--debug-image`, and display-only modes are rejected in analysis. See the [command reference](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/COMMAND_OPTIONS.md) for the complete compatibility rules.
 
 ## 2. Interpret Measurements and Rejection Reasons
 
@@ -138,18 +138,18 @@ In v1.6.12, an incompatible detector result also stops normal detection, leaving
 
 The v1.6.11 validation record reports 681 passing tests with no expected failures, 44 unchanged real-pair comparisons during refactoring, and controlled tuning/export/session replay on the repository's 12-frame aircraft/meteor sample. These are regression and workflow checks, not a general precision/recall benchmark. The originally reported `P8136507.ORF` pair was not reproduced because `P8136506.ORF` was unavailable.
 
-Runtime and development dependencies were also updated. Package comparisons and upstream security-fix scope are recorded in the [v1.6.11 changelog](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/CHANGELOG.md); installation and completion setup are in the [installation guide](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/INSTALL.md).
+Runtime and development dependencies were also updated. Package comparisons and upstream security-fix scope are recorded in the [v1.6.11 changelog](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/CHANGELOG.md); installation and completion setup are in the [installation guide](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/INSTALL.md).
 
 ## References
 
 - [[Image Processing Overview|Technical Processing Overview]]
 - [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
-- [Release notes](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6.md)
+- [Release notes](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/RELEASE_NOTES_1.6.md)
 - [Design and validation record](https://github.com/shin3tky/detect_meteors/blob/1.6.11/docs/parameter_analysis_1.6.11.md)
-- [Command reference](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/COMMAND_OPTIONS.md)
-- [Hough measurements and decisions](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_analysis.py)
-- [Reproduction API](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/analysis.py), [tuning](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/tuning.py), [export](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/analysis_reports.py)
+- [Command reference](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/COMMAND_OPTIONS.md)
+- [Hough measurements and decisions](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/detectors/hough_analysis.py)
+- [Reproduction API](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/analysis.py), [tuning](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/tuning.py), [export](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/analysis_reports.py)
 
 ---
 
-Last reviewed: 2026-11-11 · Software version: 1.6.12
+Last reviewed: 2026-11-16 · Software version: 1.6.13

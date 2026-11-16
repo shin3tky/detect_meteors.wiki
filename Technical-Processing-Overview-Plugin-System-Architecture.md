@@ -2,7 +2,7 @@
 
 [[日本語|Technical Processing Overview Plugin System Architecture (日本語)]]
 
-Reviewed against v1.6.12 (source tag: `1.6.12`). Version numbers attached to features describe their introduction, not the current API contract.
+Reviewed against v1.6.13 (source tag: `1.6.13`). Version numbers attached to features describe their introduction, not the current API contract.
 
 Terminology and notation follow the [[Technical Terminology|Technical Terminology]] page. Code identifiers and existing page URLs retain their spelling.
 
@@ -12,7 +12,7 @@ Figures are schematic illustrations. The numbered notes specify the operations, 
 
 ### Abstract
 
-Versions 1.5.6–1.5.13 introduced modular plugins, typing improvements, ABC-based interfaces, registries, diagnostics, and localization. The historical milestones are retained here, while code examples use the 1.6.12 contract. Old tuple or array-returning examples should not be copied as new plugin APIs. See [[Technical Processing Overview|Technical Processing Overview]].
+Versions 1.5.6–1.5.13 introduced modular plugins, typing improvements, ABC-based interfaces, registries, diagnostics, and localization. The historical milestones are retained here, while code examples use the 1.6.13 contract. Old tuple or array-returning examples should not be copied as new plugin APIs. See [[Technical Processing Overview|Technical Processing Overview]].
 
 ## 1. Introduction
 
@@ -110,7 +110,7 @@ Built-ins → entry points sorted by name → local `.py` files sorted by filena
 
 For parallel runs, the main process resolves the input loader, detector, and hook classes before submitting batches. A spawned worker loads those selected classes, including importable runtime overrides and local plugin files, and installs the captured schema converter tables. It restores serialized loader and detector state and creates pair hook instances for each batch. The output handler runs in the main process.
 
-Define worker classes in importable modules and register module-level converter functions before starting the run. Keep local plugin files accessible and unchanged throughout processing, and make loader and detector state serializable. A changed local source, an import failure, or an unserializable state produces a configuration error. [Worker setup implementation](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/_worker_plugins.py)
+Define worker classes in importable modules and register module-level converter functions before starting the run. Keep local plugin files accessible and unchanged throughout processing, and make loader and detector state serializable. A changed local source, an import failure, or an unserializable state produces a configuration error. [Worker setup implementation](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/_worker_plugins.py)
 
 ## 3. Input Loader Plugins
 
@@ -339,7 +339,7 @@ Plugins separate file loading, detection, and output; registries combine determi
 
 ### Plugin Development
 
-- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE.md)
+- [docs/PLUGIN_AUTHOR_GUIDE.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/PLUGIN_AUTHOR_GUIDE.md)
 - [Python Packaging entry points](https://packaging.python.org/en/latest/specifications/entry-points/)
 
 ### Type System
@@ -350,7 +350,7 @@ Plugins separate file loading, detection, and output; registries combine determi
 
 ### Internationalization
 
-- [meteor_core/i18n.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/i18n.py)
+- [meteor_core/i18n.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/i18n.py)
 - [ICU MessageFormat reference](https://unicode-org.github.io/icu/userguide/format_parse/messages/) — broader specification; the project implements a subset.
 
 ### Related Documents
@@ -363,7 +363,7 @@ Plugins separate file loading, detection, and output; registries combine determi
 
 ## Document Version
 
-Reviewed edition: 2026-11-11, software 1.6.12.
+Reviewed edition: 2026-11-16, software 1.6.13.
 
 Predecessor: [[Advanced Sensor & Optics Support|Technical Processing Overview Advanced Sensor & Optics Support]]
 
@@ -371,4 +371,4 @@ Successor: [[Hook System Architecture|Technical Processing Overview Hook System 
 
 ---
 
-Last reviewed: 2026-11-11 · Software version: 1.6.12
+Last reviewed: 2026-11-16 · Software version: 1.6.13

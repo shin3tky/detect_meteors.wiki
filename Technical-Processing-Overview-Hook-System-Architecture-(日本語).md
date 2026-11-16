@@ -462,11 +462,11 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 - [[画像処理アルゴリズム概説|Technical Processing Overview (日本語)]]
 - [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
-- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6_ja.md)
-- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/schema.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
-- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/hooks/base.py)
+- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
+- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/RELEASE_NOTES_1.6_ja.md)
+- [meteor_core/schema.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/schema.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/pipeline.py)
+- [meteor_core/hooks/base.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/hooks/base.py)
 
 ### PLUGIN_AUTHOR_GUIDE のフック説明
 
@@ -481,7 +481,7 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 
 ## 文書の版
 
-確認版: 2026-11-11、ソフトウェア1.6.12。
+確認版: 2026-11-16、ソフトウェア1.6.13。
 
 前のページ: [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]
 
@@ -496,4 +496,4 @@ class TelemetryHook(DataclassHook[TelemetryConfig]):
 
 ---
 
-最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12
+最終確認: 2026-11-16 · 対象ソフトウェア: 1.6.13

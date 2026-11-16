@@ -297,9 +297,9 @@ hooks:
 hook_error_mode: raise
 ```
 
-`--config pipeline.yaml` または `--config pipeline.json` で設定ファイルを読み込みます。1.6.12 では、最上位の `schema_version` に整数の `1` を指定できます。キーを省略した既存ファイルも形式のバージョン1として読み込み、それ以外の値を明示すると `MeteorConfigError` になります。CLI で明示した値をファイルより優先し、指定のない項目には組み込みの既定値を使います。
+`--config pipeline.yaml` または `--config pipeline.json` で設定ファイルを読み込みます。1.6.12 以降では、最上位の `schema_version` に整数の `1` を指定できます。キーを省略した既存ファイルも形式のバージョン1として読み込み、それ以外の値を明示すると `MeteorConfigError` になります。CLI で明示した値をファイルより優先し、指定のない項目には組み込みの既定値を使います。
 
-Python からファイルに書き出すテキストを作るには、`meteor_core.config_io.dump_pipeline_config(config, format="yaml")` または `format="json"` を使います。`PipelineConfig.to_dict()` は従来どおりメモリ上の設定を辞書で返します。設定ファイルの形式は、アプリのリリース番号や、プラグイン間のデータ、進捗 JSON、解析レポートの形式とは独立して版を管理します。 [設定の読み書きの実装](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/config_io.py)
+Python からファイルに書き出すテキストを作るには、`meteor_core.config_io.dump_pipeline_config(config, format="yaml")` または `format="json"` を使います。`PipelineConfig.to_dict()` は従来どおりメモリ上の設定を辞書で返します。設定ファイルの形式は、アプリのリリース番号や、プラグイン間のデータ、進捗 JSON、解析レポートの形式とは独立して版を管理します。 [設定の読み書きの実装](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/config_io.py)
 
 # 第 III 部: 実装と発展
 
@@ -325,7 +325,7 @@ Python からファイルに書き出すテキストを作るには、`meteor_co
 
 ### 7.3 保守と配布
 
-プロジェクト設定は `pyproject.toml` に集約しています。開発には uv、Ruff、ty（1.6.12 では 0.0.100）を使い、対応 Python は3.12と3.13です。開発者向けガイドでは VS Code と PyCharm のインタープリタ設定を説明しています。UI は英語と日本語に対応します。言語は CLI のロケール指定 → `DETECT_METEORS_LOCALE` → 英語の順に決まり、OS のロケールは自動選択しません。ログや例外本文は原則として英語ですが、診断レポートの見出しは翻訳できます。
+プロジェクト設定は `pyproject.toml` に集約しています。開発には uv、Ruff、ty（1.6.13 では 0.0.104）を使い、対応 Python は3.12と3.13です。開発者向けガイドでは VS Code と PyCharm のインタープリタ設定を説明しています。UI は英語と日本語に対応します。言語は CLI のロケール指定 → `DETECT_METEORS_LOCALE` → 英語の順に決まり、OS のロケールは自動選択しません。ログや例外本文は原則として英語ですが、診断レポートの見出しは翻訳できます。
 
 ### 7.4 見逃し解析とセッション再実行（v1.6.11）
 
@@ -337,7 +337,7 @@ Python からファイルに書き出すテキストを作るには、`meteor_co
 
 ### 7.5 2.x に向けた互換性の基準
 
-2.x のロードマップでは、設定ファイル、プラグインの探索とデータ契約、フックの順序と実行範囲、エラー後の再開について、1.x の動作を互換性の基準にしています。複数検出器の連結や新しい処理段階は、明示的に有効にする機能として計画されています。 [ロードマップ](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/ROADMAP.md#1x-contract-to-preserve)
+2.x のロードマップでは、設定ファイル、プラグインの探索とデータ契約、フックの順序と実行範囲、エラー後の再開について、1.x の動作を互換性の基準にしています。複数検出器の連結や新しい処理段階は、明示的に有効にする機能として計画されています。 [ロードマップ](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/ROADMAP.md#1x-contract-to-preserve)
 
 ## 8. 変更履歴
 
@@ -354,6 +354,7 @@ Python からファイルに書き出すテキストを作るには、`meteor_co
 | 1.6.10 | 順序付きフックと航空機の注釈（1.6.9 は欠番） |
 | 1.6.11 | 見逃し解析、計算予算付きパラメータ探索、解析結果・セッション設定の保存、保存例外の伝播修正 |
 | 1.6.12 | 設定ファイルの版管理、ワーカへのプラグイン選択の引き継ぎ、検出器エラーからの再開、フックの戻り値検証 |
+| 1.6.13 | 配布物のビルドと公開後の検証を自動化、NumPy と開発ツールを更新 |
 
 ## 9. 結論
 
@@ -370,14 +371,14 @@ Python からファイルに書き出すテキストを作るには、`meteor_co
 - [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]
 - [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]]
 
-- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
-- [開発者向けインストールガイド](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/INSTALL_DEV_ja.md)
-- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.5.md)
-- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/RELEASE_NOTES_1.6_ja.md)
-- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_default.py)
-- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/utils.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
+- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
+- [開発者向けインストールガイド](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/INSTALL_DEV_ja.md)
+- [docs/RELEASE_NOTES_1.5.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/RELEASE_NOTES_1.5.md)
+- [docs/RELEASE_NOTES_1.6_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/RELEASE_NOTES_1.6_ja.md)
+- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/detectors/hough_default.py)
+- [meteor_core/utils.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/utils.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/pipeline.py)
 
 ---
 
-最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12
+最終確認: 2026-11-16 · 対象ソフトウェア: 1.6.13

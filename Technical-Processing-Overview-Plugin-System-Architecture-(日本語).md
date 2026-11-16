@@ -2,7 +2,7 @@
 
 [[English|Technical Processing Overview Plugin System Architecture]]
 
-本ページでは、ソースタグ `1.6.12` の実装を説明します。各節のバージョン番号は、その機能を初めて導入した版を示します。
+本ページでは、ソースタグ `1.6.13` の実装を説明します。各節のバージョン番号は、その機能を初めて導入した版を示します。
 
 用語・記号の定義は [[技術用語集|Technical Terminology (日本語)]] を参照してください。
 
@@ -12,7 +12,7 @@
 
 ### 概要
 
-v1.5.6〜1.5.13では、入力・検出・出力をプラグインとして分離し、型注釈、ABC によるインターフェース、レジストリ、診断機能、日本語表示を順次導入しました。本ページでは導入の経緯も示しますが、コード例は 1.6.12 のデータ契約に合わせています。旧版のタプルや配列を返す実装は、そのまま現行 API には使えません。検出処理全体は [[画像処理アルゴリズム概説|Technical Processing Overview (日本語)]] を参照してください。
+v1.5.6〜1.5.13では、入力・検出・出力をプラグインとして分離し、型注釈、ABC によるインターフェース、レジストリ、診断機能、日本語表示を順次導入しました。本ページでは導入の経緯も示しますが、コード例は 1.6.13 のデータ契約に合わせています。旧版のタプルや配列を返す実装は、そのまま現行 API には使えません。検出処理全体は [[画像処理アルゴリズム概説|Technical Processing Overview (日本語)]] を参照してください。
 
 ## 1. はじめに
 
@@ -114,7 +114,7 @@ v1.5.6〜1.5.13では、入力・検出・出力をプラグインとして分�
 
 並列処理では、メインプロセスが入力ローダ、検出器、フックのクラスを決めてからバッチを送ります。`spawn` で起動したワーカは、実行時に登録したクラスやローカルファイルの実装も含め、選択されたクラスを読み込み、引き継いだスキーマコンバータの登録内容を使います。ローダと検出器の状態はバッチごとに復元し、ペア処理のフックもバッチごとに生成します。出力ハンドラはメインプロセスで動きます。
 
-ワーカが使うクラスはインポート可能なモジュールに定義し、コンバータはモジュールの直下で定義して実行前に登録します。処理中はローカルのプラグインファイルを利用できる状態に保ち、内容を変更しないでください。ローダと検出器の状態は直列化できる必要があります。ローカルファイルの変更、インポートの失敗、直列化できない状態は設定エラーになります。 [ワーカでの構成の実装](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/_worker_plugins.py)
+ワーカが使うクラスはインポート可能なモジュールに定義し、コンバータはモジュールの直下で定義して実行前に登録します。処理中はローカルのプラグインファイルを利用できる状態に保ち、内容を変更しないでください。ローダと検出器の状態は直列化できる必要があります。ローカルファイルの変更、インポートの失敗、直列化できない状態は設定エラーになります。 [ワーカでの構成の実装](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/_worker_plugins.py)
 
 ## 3. 入力ローダのプラグイン
 
@@ -353,7 +353,7 @@ API を直接使う場合は目的のロケールを明示します。同じキ�
 
 ### プラグイン開発
 
-- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.12/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
+- [docs/PLUGIN_AUTHOR_GUIDE_ja.md](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/PLUGIN_AUTHOR_GUIDE_ja.md)
 - [Python Packaging のエントリーポイント仕様](https://packaging.python.org/en/latest/specifications/entry-points/)
 
 ### 型システム
@@ -364,7 +364,7 @@ API を直接使う場合は目的のロケールを明示します。同じキ�
 
 ### 国際化
 
-- [meteor_core/i18n.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/i18n.py)
+- [meteor_core/i18n.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/i18n.py)
 - [ICU MessageFormat の参考資料](https://unicode-org.github.io/icu/userguide/format_parse/messages/) — より広い仕様であり、プロジェクトの実装はその一部です。
 
 ### 関連文書
@@ -377,7 +377,7 @@ API を直接使う場合は目的のロケールを明示します。同じキ�
 
 ## 文書の版
 
-確認版: 2026-11-11、ソフトウェア1.6.12。
+確認版: 2026-11-16、ソフトウェア1.6.13。
 
 前のページ: [[センサと光学系への対応|Technical Processing Overview Advanced Sensor & Optics Support (日本語)]]
 
@@ -385,4 +385,4 @@ API を直接使う場合は目的のロケールを明示します。同じキ�
 
 ---
 
-最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12
+最終確認: 2026-11-16 · 対象ソフトウェア: 1.6.13

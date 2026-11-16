@@ -155,7 +155,7 @@ $$
 
 ### 3.8 バッファの再利用と輪郭評価（v1.6.12）
 
-RAW のビニングでは、画素の合計を4で割って切り捨てた値を `uint16` の出力配列に直接書き込みます。Hough 検出の前処理では、二値化、ROI の適用、オープニングで配列を再利用し、必要な場合に `uint8` へ変換します。候補判定では、輪郭を一度走査して採用する輪郭のインデックスと、面積条件を満たす輪郭の最大アスペクト比を求めます。面積とアスペクト比は閾値を超える必要があり、マスク全体のハフ線分スコアは閾値以上で条件を満たします。 [Hough の判定実装](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_analysis.py)
+RAW のビニングでは、画素の合計を4で割って切り捨てた値を `uint16` の出力配列に直接書き込みます。Hough 検出の前処理では、二値化、ROI の適用、オープニングで配列を再利用し、必要な場合に `uint8` へ変換します。候補判定では、輪郭を一度走査して採用する輪郭のインデックスと、面積条件を満たす輪郭の最大アスペクト比を求めます。面積とアスペクト比は閾値を超える必要があり、マスク全体のハフ線分スコアは閾値以上で条件を満たします。 [Hough の判定実装](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/detectors/hough_analysis.py)
 
 ## 4. 撮影メタデータに基づくパラメータ推定（v1.4以降）
 
@@ -286,9 +286,9 @@ uv run detect-meteors --auto-params --sensor-type MFT
 - [[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]
 - [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]]
 
-- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_default.py)
-- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/image_io.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
+- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/detectors/hough_default.py)
+- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/image_io.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/pipeline.py)
 
 ## 変更履歴
 
@@ -305,7 +305,8 @@ uv run detect-meteors --auto-params --sensor-type MFT
 | 1.6.10 | 順序付きフックと航空機の注釈（1.6.9 は欠番） |
 | 1.6.11 | 見逃し解析、計算予算付きパラメータ探索、解析結果・セッション設定の保存、保存例外の伝播修正 |
 | 1.6.12 | 設定ファイルの版管理、ワーカへのプラグイン選択の引き継ぎ、検出器エラーからの再開、フックの戻り値検証 |
+| 1.6.13 | 配布物のビルドと公開後の検証を自動化、NumPy と開発ツールを更新 |
 
 ---
 
-最終確認: 2026-11-11 · 対象ソフトウェア: 1.6.12
+最終確認: 2026-11-16 · 対象ソフトウェア: 1.6.13

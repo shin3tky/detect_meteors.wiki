@@ -153,7 +153,7 @@ For commands and search limits, see [[Missed-Meteor Analysis and Parameter Tunin
 
 ### 3.8 Buffer Reuse and Contour Evaluation (v1.6.12)
 
-RAW binning writes the floor-divided block sums directly into the `uint16` output. Hough preprocessing reuses buffers for thresholding, ROI masking, and opening, with a conversion to `uint8` when needed. Candidate evaluation computes the accepted contour indices and maximum eligible aspect ratio in one pass. The area and aspect ratio still require strict `>`, and the whole-mask line score uses `>=`. [Hough evaluation](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_analysis.py)
+RAW binning writes the floor-divided block sums directly into the `uint16` output. Hough preprocessing reuses buffers for thresholding, ROI masking, and opening, with a conversion to `uint8` when needed. Candidate evaluation computes the accepted contour indices and maximum eligible aspect ratio in one pass. The area and aspect ratio still require strict `>`, and the whole-mask line score uses `>=`. [Hough evaluation](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/detectors/hough_analysis.py)
 
 ## 4. Metadata-Informed Parameter Estimation (v1.4+)
 
@@ -282,9 +282,9 @@ For application-specific evidence, distinguish algorithm unit tests from labeled
 - [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]]
 - [[Hook System Architecture|Technical Processing Overview Hook System Architecture]]
 
-- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/detectors/hough_default.py)
-- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/image_io.py)
-- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.12/meteor_core/pipeline.py)
+- [meteor_core/detectors/hough_default.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/detectors/hough_default.py)
+- [meteor_core/image_io.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/image_io.py)
+- [meteor_core/pipeline.py](https://github.com/shin3tky/detect_meteors/blob/1.6.13/meteor_core/pipeline.py)
 
 ## Version History
 
@@ -301,7 +301,8 @@ For application-specific evidence, distinguish algorithm unit tests from labeled
 | 1.6.10 | Sorted hooks and aircraft annotations (1.6.9 skipped) |
 | 1.6.11 | Missed-meteor analysis, budget-constrained parameter search, analysis/session export, save-error propagation fix |
 | 1.6.12 | Versioned pipeline files, consistent worker plugin selection, detector error recovery, and hook return validation |
+| 1.6.13 | Automated distribution builds and post-publication verification, plus NumPy and development tool updates |
 
 ---
 
-Last reviewed: 2026-11-11 · Software version: 1.6.12
+Last reviewed: 2026-11-16 · Software version: 1.6.13
