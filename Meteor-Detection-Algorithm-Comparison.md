@@ -8,21 +8,21 @@
 
 ## Abstract
 
-Meteor detection in consecutive night-sky exposures must distinguish frame selection from trail localization. We compared five pipelines on a common adjacent-frame difference. The pipelines used probabilistic Hough, connected-component analysis, a Line Segment Detector (LSD) preceded by either Difference of Gaussians (DoG) or white top-hat filtering, and windowed Radon projection. We subsequently examined how RANSAC refitting, difference polarity, and continuous axis support affected the connected-component pipeline. On 11 bundled pairs, DoG–LSD covered 84.3% of the annotated short trail, compared with 79.4% for the Radon detector and 63.4% for Hough. The final region configuration retained all five annotated trails in the two development sequences. On 75 previously unused pairs from the same night and framing as the bundled sequence, the fixed region configuration selected 4 frames versus 66 for Hough. Hough flagged the frame containing the sole annotated faint, short meteor. Neither method localized its trail. Median end-to-end times on this interval were 43.929 s for Hough and 74.831 s for the region detector. These results quantify review workload and identify failure mechanisms. The small number of annotated meteors and the relationship between the acquisition intervals limit estimates of how the detectors would perform on other nights.
+We evaluated five pipelines for detecting meteor trails in consecutive RAW night-sky photographs. All used adjacent-frame differencing. The pipelines comprised probabilistic Hough line detection, connected-component analysis, two variants of the Line Segment Detector (LSD) preceded by difference-of-Gaussians or white top-hat filtering, and the windowed Radon transform. We then evaluated RANSAC line refitting, difference polarity, and the length of contiguous pixel support as refinements to the connected-component detector. In the 11 bundled pairs, difference-of-Gaussians filtering followed by LSD covered 84.3% of the annotated short trail. The windowed Radon and Hough detectors covered 79.4% and 63.4%, respectively. The final connected-component detector matched all five annotated trails in the two development sequences. On 75 unused pairs acquired later on the same night with the same framing as the bundled sequence, it selected 4 frames for review, compared with 66 for the Hough baseline. The Hough baseline selected the frame containing the sole annotated meteor in this interval, but neither method recovered its trail. The median end-to-end processing times were 43.929 s for the Hough baseline and 74.831 s for the connected-component detector. The reduction in the number of frames selected for review was specific to the observed sequences. The small number of annotated trails and the related acquisition conditions limit conclusions about detection performance on other nights.
 
 **Keywords** — meteor trails, frame differencing, mathematical morphology, line detection, Radon transform, connected components, RANSAC
 
 ## 1. Introduction
 
-A meteor may occupy only a small fraction of a long exposure and appear as a narrow trail whose brightness varies along its length. The same exposure can contain moving stars, aircraft, satellites, clouds, illuminated foreground structures, and sensor defects. Several of these sources leave elongated residuals in consecutive images. The detection problem therefore has two levels. The first is to localize a plausible trail in pixel coordinates. The second is to decide whether the current exposure should be saved for review. The same candidate decision can follow from signals in different parts of the image, so both outcomes must be evaluated.
+A meteor can appear as a narrow trail with a varying signal along its length. Aircraft, satellites, and moving foreground structures can also produce elongated residuals after frame differencing. We therefore evaluate two outcomes. The first is whether a detector selects the current frame for review. The second is whether its output localizes an annotated trail. A frame containing a meteor can be selected on the strength of a residual elsewhere in the image. We use the project’s [[technical terminology and notation|Technical Terminology]] for measured quantities and candidate decisions.
 
-This report examines three questions. How do spatial filters change the pixels available to a line or region detector? Under what conditions does line refitting recover a trail missed by the initial region model? How much candidate reduction is retained after the settings are fixed and applied to previously unused frames? The study uses raw frames, logged detector outputs, and geometric annotations. It also provides elementary implementations that can be run on a cropped RAW pair without the production pipeline.
+We first compare how the five pipelines respond to the same frame differences. We then examine when RANSAC refitting recovers a trail rejected by the initial connected-component detector. Finally, we compare the fixed region configuration with the Hough baseline on frames unused during threshold selection. The analysis uses detector logs and visual annotations. Appendix A gives elementary implementations for a cropped RAW pair.
 
 ## 2. Image formation and preprocessing
 
 ### 2.1 Acquisition model and coordinate conventions
 
-Let $I_t(\mathbf x)$ denote the binned RAW sample at pixel $\mathbf x=(x,y)$ in exposure $t$. An additive local model is
+Let $I_t(\mathbf x)$ denote the pixel value at $\mathbf x=(x,y)$ in the analysis image for frame $t$. We use the following local additive model.
 
 ```math
 I_t(\mathbf x)=B_t(\mathbf x)+M_t(\mathbf x)+U_t(\mathbf x)+\epsilon_t(\mathbf x),
@@ -34,24 +34,24 @@ where $B_t$ is the slowly varying background, $M_t$ the meteor contribution, $U_
 M_t(\mathbf x)=\int_{s\in E_t} a(s)\,h\bigl(\mathbf x-\mathbf p(s)\bigr)\,ds.
 ```
 
-Here $E_t$ is the exposure interval, $\mathbf p(s)$ is the projected path, and $a(s)$ is the instantaneous brightness. A nominally straight path may contain a bright core, a faint tail, and gaps after thresholding. The visually apparent endpoint, the extent of a fitted axis, and the longest interval with continuous pixel support are consequently different quantities.
+Here $E_t$ is the exposure interval, $\mathbf p(s)$ is the projected position of the meteor at time $s$, and $a(s)$ is its instantaneous contribution before convolution with the point spread function. Faint portions of an otherwise continuous trail may fall below the detection threshold. We therefore distinguish the apparent trail length, the span of the fitted axis, and the length of its longest contiguous interval of pixel support.
 
-The RAW loader averages each $2\times2$ block of mosaic samples and truncates the output to an integer. Its output is a single `uint16` plane. Digital numbers (DN) refer to this representation. Pixel coordinates increase to the right and downward and are measured after binning. The experiments use neither spatial registration nor intensity normalization. The $2\times2$ operation reduces the number of samples sent to the detectors by a factor of four. It also changes the apparent width of a trail, and the color-filter mosaic can couple that width and apparent brightness to the trail's position within a bin. A threshold stated in binned pixels therefore depends on the acquisition and processing scale. [[RAW processing and the baseline detector|Technical Processing Overview]].
+The RAW loader averages each $2\times2$ block of mosaic samples and truncates the average to form a single-channel `uint16` analysis image. We report its pixel values and their differences in digital numbers (DN). Coordinates refer to the binned analysis image, with $x$ increasing to the right and $y$ increasing downward. We applied neither image registration nor pixel-value normalization. Block averaging reduces the number of samples by a factor of four and changes the apparent trail width. The response also depends on where the trail falls within the color-filter mosaic. Length thresholds in binned pixels therefore depend on the acquisition and processing scale. [[RAW processing and the baseline detector|Technical Processing Overview]].
 
 ### 2.2 Adjacent-frame subtraction, polarity, and temporal background estimation
 
-The signed increment, absolute residual, and binary foreground are
+For each pair, we compute the signed frame difference $\Delta_t$, its magnitude $D_t$, and a foreground indicator $F_t$ for a threshold $\tau$.
 
 ```math
-S_t=I_t-I_{t-1},\qquad D_t=|S_t|,\qquad
+\Delta_t=I_t-I_{t-1},\qquad D_t=|\Delta_t|,\qquad
 F_t(\mathbf x)=\mathbf 1\{D_t(\mathbf x)>\tau\}\,\mathbf 1\{\mathbf x\in\Omega\},
 ```
 
-where $\Omega$ is the region of interest. Signed subtraction is performed in a sufficiently wide signed type. A direct unsigned subtraction could turn negative values into large positive values through wraparound or clip them to zero, depending on the operation. OpenCV's `absdiff` is suitable for producing $D_t$ from two unsigned RAW planes.
+Here $\Omega$ is the region of interest (ROI). Foreground and background are encoded as 255 and 0, respectively, in the baseline’s `uint8` binary mask. Signed subtraction requires an integer type that can represent the full range of differences. OpenCV’s `absdiff` also yields the absolute difference directly from two unsigned analysis images.
 
-A source present only in exposure $t$ contributes positively to $S_t$ and negatively to $S_{t+1}$. Both contributions become positive in $D$. A detector that uses only $D$ can therefore flag the exposure after the event as well. Conversely, an evolving background can generate both polarities without a new luminous source. For example, if a stellar image moves by a small displacement $\boldsymbol\delta$, then $B(\mathbf x-\boldsymbol\delta)-B(\mathbf x)\simeq-\boldsymbol\delta^{\mathsf T}\nabla B(\mathbf x)$. Cloud boundaries and foreground edges can likewise produce structured residuals.
+A source present only in frame $t$ contributes positively to $\Delta_t$ and negatively to $\Delta_{t+1}$. Both contributions become positive in $D_t$ and $D_{t+1}$, so absolute frame differencing can generate a candidate immediately after the meteor frame. Motion of an existing source also produces signed residuals. For example, a small stellar displacement $\boldsymbol\delta$ gives the first-order residual $B(\mathbf x-\boldsymbol\delta)-B(\mathbf x)\simeq-\boldsymbol\delta^{\mathsf T}\nabla B(\mathbf x)$. Changing cloud boundaries and foreground edges can produce structured residuals as well.
 
-Conditioned on a fixed scene and independent equal-variance readout noise in successive frames, the noise variance in $S_t$ is $2\sigma_\epsilon^2$. The shared exposure also induces dependence between adjacent residuals. In the same simplified noise model, $\mathrm{Cov}(\epsilon_t-\epsilon_{t-1},\epsilon_{t+1}-\epsilon_t)=-\sigma_\epsilon^2$. This calculation concerns the signed noise before subsequent processing. It illustrates why adjacent image pairs cannot generally be treated as independent replicates.
+For a fixed scene with independent, zero-mean additive noise of variance $\sigma_\epsilon^2$ per frame, the signed difference has noise variance $2\sigma_\epsilon^2$. Consecutive differences share one frame. Their noise covariance in this model is $`\mathrm{Cov}(\epsilon_t-\epsilon_{t-1},\epsilon_{t+1}-\epsilon_t)=-\sigma_\epsilon^2`$. This dependence is present before taking absolute values, thresholding, or fitting lines, and motivates the treatment of consecutive pairs in Section 6.
 
 A temporal median instead estimates a background from the preceding $m$ exposures,
 
@@ -59,7 +59,7 @@ A temporal median instead estimates a background from the preceding $m$ exposure
 \widehat B_t(\mathbf x)=\mathrm{median}_{1\le j\le m}\,I_{t-j}(\mathbf x).
 ```
 
-At a fixed pixel, fewer than half of the samples can be replaced by arbitrarily large values without forcing the median arbitrarily high. A short-lived meteor can thus leave the estimate largely unaffected. The same longer window makes the estimate slower to follow changing cloud illumination and turns stellar motion or registration error into a structured residual. A spatial median operates on a neighborhood within one exposure. It suppresses impulse-like outliers but can also erase a thin trail occupying a minority of each neighborhood. Neither median-based alternative was benchmarked here. The two-sided image $I_t-\max(I_{t-1},I_{t+1})$ was used for visual annotation. The measured detectors used two adjacent exposures as input. [OpenCV image-filtering reference][ocv-filter].
+A transient that affects fewer than half the samples in a temporal window has limited influence on the median at that pixel. A longer window can lag behind changes in cloud illumination or stellar position. A spatial median suppresses isolated outliers within one frame, but may erase a trail that occupies only a small fraction of the filter neighborhood. Neither method was included in the detector comparisons. During visual annotation we used the two-sided residual $I_t-\max(I_{t-1},I_{t+1})$, taking the maximum separately at each pixel. The detectors used only the current and preceding frames. [OpenCV image-filtering reference][ocv-filter].
 
 ### 2.3 Difference of Gaussians
 
@@ -71,7 +71,7 @@ G_\sigma(\mathbf x)=\frac{1}{2\pi\sigma^2}\exp\!\left(-\frac{\|\mathbf x\|^2}{2\
 \qquad (\sigma_1,\sigma_2)=(1,3)\ \mathrm{px}.
 ```
 
-The fine Gaussian preserves more detail than the coarse Gaussian. Subtracting them cancels constant intensity and attenuates slowly changing background. The fine Gaussian also attenuates very high frequencies. Under the angular-frequency Fourier convention, the transfer function is
+The fine Gaussian preserves more detail than the coarse Gaussian. Subtracting the smoothed images cancels constant pixel-value offsets and attenuates slowly varying background. The fine Gaussian also attenuates very high frequencies. Under the angular-frequency Fourier convention, the transfer function is
 
 ```math
 H(\boldsymbol\omega)=
@@ -79,9 +79,9 @@ e^{-\sigma_1^2\|\boldsymbol\omega\|^2/2}
 -e^{-\sigma_2^2\|\boldsymbol\omega\|^2/2}.
 ```
 
-It vanishes at zero frequency and tends to zero at high frequency. The scales determine which widths are emphasized. DoG has no preferred direction, and a compact star residual with an appropriate width can respond strongly. Line geometry is recovered in the subsequent stage.
+Here $\boldsymbol\omega$ is the angular spatial-frequency vector. The response vanishes at zero frequency and tends to zero as $`\|\boldsymbol\omega\|`$ increases. The scales determine which widths are emphasized. DoG has no preferred direction, and a compact star residual with an appropriate width can respond strongly. Line geometry is recovered in the subsequent stage.
 
-When $\sigma_2=k\sigma_1$ and $k$ is close to one, the identity $\partial G_\sigma/\partial\sigma=\sigma\nabla^2G_\sigma$ gives $G_\sigma-G_{k\sigma}\simeq-(k-1)\sigma^2\nabla^2G_\sigma$. The experiment used $k=3$ as a band-pass setting. The approximation explains the connection to the scale-normalized Laplacian, while the actual discrete response is the difference of two OpenCV Gaussian blurs. The prototype applies this operation **after** taking the absolute value. Taking an absolute value changes the sign structure of the residual, so filtering the signed image and then taking the absolute value would produce a different input. [Lowe (2004)][lowe], [OpenCV image-filtering reference][ocv-filter].
+When $\sigma_2=k\sigma_1$ and $k$ is close to one, the identity $\partial G_\sigma/\partial\sigma=\sigma\nabla^2G_\sigma$ gives the first-order approximation $`G_\sigma-G_{k\sigma}\simeq-(k-1)\sigma^2\nabla^2G_\sigma`$. This relates DoG to the scale-normalized Laplacian. We used $k=3$ and computed the difference of two discrete Gaussian smoothings of $D_t$. The approximation explains the relation between the operators. Filtering took place after the absolute difference was formed. [Lowe (2004)][lowe], [OpenCV image-filtering reference][ocv-filter].
 
 ### 2.4 Morphological opening and white top-hat filtering
 
@@ -93,9 +93,9 @@ For a flat structuring element $K$, grayscale erosion takes a local minimum and 
 D\circ K=(D\ominus K)\oplus K.
 ```
 
-The white top-hat response is $R_{\mathrm{TH}}=D-(D\circ K)$. With the $9\times9$ elliptical element used here, a wide smooth structure can survive the opening, whereas a narrow bright ridge tends to appear in the subtraction. This is a geometric criterion based on the extent of the structuring element. The response depends on width, local shape, and how ridges are attached to their surroundings. Bright points, cloud boundaries, and narrow foreground residuals can survive in the same response image as a meteor trail.
+White top-hat filtering subtracts the opening from the input, giving $R_{\mathrm{TH}}=D-(D\circ K)$. A narrow ridge that cannot contain the $9\times9$ elliptical structuring element contributes to the residual. Wider smooth structures are more likely to survive the opening. The response depends on the width and local geometry of each feature. Bright points, cloud boundaries, and sharp foreground edges can also produce a strong response.
 
-The Hough baseline instead opens the binary foreground with a $3\times3$ square. This operation removes isolated foreground pixels and structures that cannot contain a translated copy of the square. A narrow diagonal or tapering meteor can therefore lose visible endpoint support even when its apparent length exceeds the later Hough length threshold. The two LSD variants instead receive the positive intensity response quantized as $`Q(R)=\lfloor255\,\mathrm{clip}(R,0,70)/70\rfloor`$. In the first bundled pair, the 99.9th percentiles of the DoG and top-hat responses were 27.6 and 66.0 DN. We rounded the larger value up to 70 DN and used it for both filters on all pairs. The fixed cap makes the response-to-code scale consistent across frames and maps all larger responses to the maximum code. Quantization maps responses within each code interval to the same value. [OpenCV morphological filtering reference][ocv-filter].
+The Hough baseline applies a $3\times3$ square opening to the binary mask. A narrow diagonal or tapering trail can lose foreground pixels near its ends before the minimum segment length is applied. Both LSD variants take an 8-bit image $`Q(R)=\lfloor255\,\mathrm{clip}(R,0,70)/70\rfloor`$, where clipping constrains the response to $[0,70]$ DN. The 99.9th percentiles in the first bundled pair were 27.6 DN for DoG and 66.0 DN for the top-hat filter. We rounded the larger value up to 70 DN and used that cap for both filters on every pair. The cap preserves a common DN-to-code scale across frames and maps all responses of at least 70 DN to the highest code. [OpenCV morphological filtering reference][ocv-filter].
 
 ![Figure 1. Actual RAW crop, signed and absolute residuals, opened Hough input, DoG response, and white top-hat response for the bundled short meteor](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/meteor-algorithm-comparison/bundled-preprocessing.png)
 
@@ -105,21 +105,23 @@ The Hough baseline instead opens the binary foreground with a $3\times3$ square.
 
 ### 3.1 Probabilistic Hough transform and contour analysis
 
-A straight line has the normal form $\rho=x\cos\theta+y\sin\theta$. In a basic accumulator, every foreground point casts a vote for the corresponding distance bin at each sampled angle. A discrete version is
+A straight line has the normal form $\rho=x\cos\theta+y\sin\theta$, where $\theta$ is its normal angle and $\rho$ is its signed distance from the origin. In the elementary Hough transform, each foreground pixel votes for a distance bin at each angle. Let $Q_\rho$ map a distance to its bin index. For angle index $j$ and distance bin $k$, the vote count is
 
 ```math
-A(j,k)=\sum_i\mathbf 1\!\left\{
+V(j,k)=\sum_i\mathbf 1\!\left\{
 Q_\rho(x_i\cos\theta_j+y_i\sin\theta_j)=k
 \right\}.
 ```
 
 Points on the same ideal line agree on $\rho$ at its normal angle. This allows separated fragments to reinforce each other. Pixel quantization, the angle grid, and the distance bins can spread votes across neighboring cells. Finer bins improve the nominal parameter resolution, while also increasing sensitivity to perturbations and the cost of dense voting. Because the input is binary, every retained foreground pixel is treated as evidence of the same strength.
 
-The baseline calls `cv2.HoughLinesP` on the opened mask. The parameters are 1 px in distance, $1^\circ$ in angle, 10 votes, a minimum segment length of 15 px, and a maximum gap of 5 px. The implementation computes the image-wide score $`S_{\mathrm H}=\sum_j\|\mathbf b_j-\mathbf a_j\|_2`$ from all returned endpoint pairs. Overlapping detections can both contribute. Independently, an external contour must have area greater than 3 and a nondegenerate minimum-area bounding rectangle with aspect ratio greater than 3. The frame is selected when such a contour exists and $`S_{\mathrm H}\ge30`$. A contour and the segments contributing to the score can lie in different locations. This design explains how a frame containing a faint meteor can enter the candidate set even when the returned segments give the trail zero coverage. [Duda and Hart (1972)][duda], [OpenCV feature-detection reference][ocv-hough].
+The baseline calls `cv2.HoughLinesP` on the opened mask, with a distance resolution of 1 px, an angular resolution of $1^\circ$, a vote threshold of 10, a minimum segment length of 15 px, and a maximum linking gap of 5 px. The Hough segment-length score $S$ is the sum of Euclidean lengths $`S=\sum_j\|\mathbf b_j-\mathbf a_j\|_2`$ of all returned segments with endpoints $\mathbf a_j$ and $\mathbf b_j$. Overlapping segments contribute separately. [Matas et al. (2000)][ppht], [OpenCV feature-detection reference][ocv-hough].
+
+We measure the contour area $A_c$ in px² and the aspect ratio $R_c$ of the minimum-area enclosing rectangle for each external contour. The aspect ratio divides the longer side by the shorter side, floored at 1 px, and requires both sides to be nonzero. The current frame is selected when $S\ge30$ px and at least one contour satisfies both $A_c>3$ px² and $R_c>3$. The score is computed over the ROI, so the qualifying contour need not coincide with segments that contribute to the score. [Duda and Hart (1972)][duda], [OpenCV structural analysis reference][ocv-shape].
 
 ### 3.2 Line Segment Detector and transverse contrast
 
-LSD uses local image orientation. If $\nabla Q$ is the gradient of its quantized input, a level-line tangent is perpendicular to $\nabla Q$. Along one edge of a straight ridge, nearby pixels tend to have similar tangent directions. The method grows regions from pixels with compatible directions and fits finite rectangular support to such regions. This recovers endpoints in image coordinates, including subpixel coordinates, while requiring enough local orientation coherence to form a region. One bright ridge can yield segments along its two flanks, and a weak or interrupted flank can produce only a partial segment.
+LSD estimates the local tangent to a level line as the direction perpendicular to the gradient $\nabla Q$. It groups nearby pixels whose tangent directions agree within a tolerance and fits a rectangle to each line-support region. The fitted rectangle gives a finite segment with subpixel endpoints. A straight ridge can yield one segment on each flank, and a weak or interrupted flank may yield only a fragment.
 
 In the original *a contrario* framework, an oriented rectangle with $n$ test pixels and $k$ aligned pixels can be assigned an expected number of false alarms of the form
 
@@ -127,7 +129,7 @@ In the original *a contrario* framework, an oriented rectangle with $n$ test pix
 \mathrm{NFA}=N_{\text{tests}}\Pr\{\mathrm{Bin}(n,p_0)\ge k\},
 ```
 
-where $p_0$ is the angular agreement probability under the null model. The binomial tail expresses how unusual the alignment is under independently and uniformly distributed directions. The null model is a device for validating straight support. In astronomical images with correlated noise and structured foregrounds, its NFA does not represent the probability that a segment is a meteor. The measured prototype used OpenCV's `LSD_REFINE_STD`. The advanced refinement mode that reports NFA was outside this comparison. [Grompone von Gioi et al. (2012)][lsd], [OpenCV feature-detection reference][ocv-hough].
+Here $N_{\text{tests}}$ accounts for the number of tested configurations, and $p_0$ is the probability of angular agreement under the null model of independent, uniformly distributed directions. The binomial tail gives the probability of at least $k$ aligned pixels in a tested rectangle. NFA quantifies the alignment under this model. The experiment used OpenCV’s standard refinement mode, `LSD_REFINE_STD`. The advanced mode `LSD_REFINE_ADV`, which computes NFA, was outside the comparison. [Grompone von Gioi et al. (2012)][lsd], [OpenCV feature-detection reference][ocv-hough].
 
 The post-detection measure uses the **original absolute residual**. Along a putative axis, a three-pixel central band $\mathcal C$ follows the segment, and two bands $\mathcal B$ sample the local background at perpendicular offsets of 6–8 px. The score is
 
@@ -136,7 +138,7 @@ C=\mathrm{median}_{\mathbf x\in\mathcal C}\,D_t(\mathbf x)
 -\mathrm{median}_{\mathbf x\in\mathcal B}\,D_t(\mathbf x).
 ```
 
-Taking medians reduces the effect of a small number of very bright samples. The two sides help compare the axis with its immediate environment. A displaced edge estimate, contamination of the side bands, or a genuine signal confined to a short part of the segment can lower $C$. A segment was accepted when its length was at least 15 px, its samples stayed inside the ROI, and $C\ge15$ DN. Subpixel endpoints were retained for scoring. The DoG and top-hat variants shared these acceptance rules, so their measured differences can be traced to the input response and the line segments it produced.
+The medians reduce the influence of isolated high pixel values. A segment displaced from the ridge, contamination of the side bands, or a signal confined to a short part of the segment can lower $C$. Both LSD pipelines used the same acceptance criteria. Each accepted segment had a length of at least 15 px, all axis samples within the ROI, and $C\ge15$ DN. We retained subpixel endpoints for coverage evaluation.
 
 ### 3.3 Windowed discrete Radon transform
 
@@ -147,59 +149,59 @@ For a scalar image $f$, a Radon projection integrates along the line with normal
  f(\rho\cos\theta-s\sin\theta,\ \rho\sin\theta+s\cos\theta)\,ds.
 ```
 
-In a discrete rotate-and-sum implementation, a line becomes approximately horizontal at the appropriate rotation. The row sum is then large where the aligned signal crosses that row. Whereas Hough accumulates votes from thresholded point locations, this prototype sums nonnegative response weights. Distributed positive residuals can reinforce one another even when they would be weak as separate binary detections. A bright interfering feature can also dominate the sum. For a line template of $m$ equal weights over independent noise with variance $\sigma^2$, the variance of the sum is $m\sigma^2$. Comparing sums over different effective support lengths can thus favor longer integrations. The measured implementation uses local projections and a later contrast check. A PSF-broadened matched filter under a specified noise model is a related astronomical approach. [Kak and Slaney (1988)][kak], [Nir et al. (2018)][nir].
+The discrete implementation uses affine rotation and row sums to approximate the line integral. A ridge contributes strongly when the rotation aligns it with the horizontal axis. The Hough accumulator counts foreground pixels. The Radon prototype sums nonnegative filter responses, allowing a series of weak responses to accumulate. A bright foreground residual can also dominate a row sum. For $m$ independent noise samples of variance $\sigma^2$, the variance of their sum is $m\sigma^2$. Unnormalized projection sums can thus depend on both signal strength and effective support length. The prototype evaluates local windows and applies a separate contrast criterion to the resulting segments. For a related matched-filter approach in astronomical images, see [Nir et al. (2018)][nir]. [Kak and Slaney (1988)][kak].
 
-The implementation subtracts 6 DN from DoG and clips to 0–70 DN. It ranks $256\times256$ tiles by summed response, keeps up to eight, and pads each by 32 px to mitigate tile-boundary truncation. Each window is rotated through $0^\circ$ to $178^\circ$ in $2^\circ$ steps. The code sums adjacent rows in groups of three to reduce sensitivity to pixelization and keeps up to six local peaks per window. A peak specifies an offset and orientation. To recover finite endpoints, the implementation identifies columns in the three-row band with response at least 6 DN, bridges gaps of up to three columns, keeps the two longest support intervals, and applies the inverse rotation. These intervals then receive the same length, ROI, and contrast checks as LSD.
+We subtract 6 DN from the DoG response and clip the result to 0–70 DN. We rank the $256\times256$ tile cores by summed response, retain up to eight, and add 32 px of context on each side within the image bounds. Each expanded window is rotated from $0^\circ$ through $178^\circ$ in $2^\circ$ steps. The projection combines sums from three adjacent rows. We retain up to six local maxima in angle–offset space per window. In the three-row band about each maximum, a column contributes support when its largest response is at least 6 DN. The algorithm bridges gaps of up to three columns, keeps up to two of the longest intervals, and maps their endpoints back using the inverse affine transform. The same length, ROI, and contrast criteria as for LSD then apply.
 
-The search is bounded by 720 projections and 96 proposed segments per pair. In the bundled experiment the expanded windows covered 13.9–14.8% of the image area after overlap was removed. Window selection is consequential. A faint meteor in a low-energy tile never enters the projection stage, while a trail crossing two selected windows may be reconstructed as multiple segments. Coverage is therefore measured from the union of the compatible intervals, irrespective of how many windows produced them.
+The search grid has at most 720 angle–window combinations and returns at most 96 proposed segments per image pair. The expanded windows covered 13.9–14.8% of the bundled images after accounting for overlap. A faint trail outside the selected windows is excluded from the search. A trail that crosses several windows may yield several segments. Section 4.3 defines coverage using the union of the projected intervals.
 
 ### 3.4 Connected components and orthogonal line fitting
 
-The region detector forms 8-connected components from $D_t>9$. Eight-connectivity preserves chains of diagonal pixels that four-connectivity could split. It can also join a trail to a nearby residual through a corner contact. The measured pipeline retains components with at least 24 pixels and an axis-aligned bounding-box diagonal of at least 15 px for further measurement. These criteria discard very small components before any fitted geometry is available.
+The connected-component detector labels the mask $D_t>9$ DN with 8-connectivity. This preserves diagonal chains of foreground pixels, but can merge a trail with a residual at a corner contact. The detector measures components with at least 24 pixels and an axis-aligned bounding-box diagonal of at least 15 px.
 
-Let $\mathbf p_1,\ldots,\mathbf p_N$ be the pixel centers in a component and $\bar{\mathbf p}$ their centroid. The orthogonal least-squares axis through the centroid with unit direction $\mathbf u$ minimizes the squared perpendicular distances. With $\Sigma=N^{-1}\sum_i(\mathbf p_i-\bar{\mathbf p})(\mathbf p_i-\bar{\mathbf p})^{\mathsf T}$, the loss per pixel is
+Let $\mathbf p_1,\ldots,\mathbf p_N$ be the pixel centers in a component, $\bar{\mathbf p}$ their centroid, and $I$ the $2\times2$ identity matrix. For the line through the centroid with unit direction $\mathbf u$, define the centered second-moment matrix $`\Sigma=N^{-1}\sum_i(\mathbf p_i-\bar{\mathbf p})(\mathbf p_i-\bar{\mathbf p})^{\mathsf T}`$. The mean squared orthogonal distance to the line is
 
 ```math
 \frac1N\sum_i\|(I-\mathbf u\mathbf u^{\mathsf T})(\mathbf p_i-\bar{\mathbf p})\|^2
 =\mathrm{tr}(\Sigma)-\mathbf u^{\mathsf T}\Sigma\mathbf u.
 ```
 
-The minimizer is the eigenvector associated with the largest eigenvalue of $\Sigma$. The implementation obtains the line with `cv2.fitLine` and `DIST_L2`. It projects the component onto the fitted direction and its normal to obtain spans $L$ and $W$, computes $r=L/\max(W,1)$, and measures the transverse contrast over supported locations. The ordinary decision requires $L\ge15$ px, $r\ge3$, and $C\ge15$ DN. A far-off-axis group of pixels can increase $W$ or rotate the fit. This is the main reason to consider a robust line refit rather than changing the meaning of the component shape criteria. [OpenCV structural analysis reference][ocv-shape].
+The unit vector that minimizes this loss is a principal eigenvector of $\Sigma$. We fit the line with `cv2.fitLine` using `DIST_L2`. The spans of the component projected onto the fitted direction and its normal are $L$ and $W$, respectively. The component aspect ratio is $r=L/\max(W,1)$, with lengths measured in pixels. The initial fit is accepted when $L\ge15$ px, $r\ge3$, and $C\ge15$ DN. A group of off-axis pixels can increase $W$ or rotate the fitted line, motivating a robust refit of rejected components. [OpenCV structural analysis reference][ocv-shape].
 
 ### 3.5 Bounded RANSAC refitting and uninterrupted support
 
-RANSAC draws distinct pixel pairs from a rejected component. Each pair defines an axis. The detector counts support within 2 px and breaks equal-inlier ties using the smaller sum of perpendicular inlier distances. Hypotheses use at most 1,024 sampled points and up to 64 trials. The winning hypothesis is checked against the full component. Its support is refitted by orthogonal least squares, and the set of pixels within 2 px of the refined axis is evaluated again. The refined support must contain at least 24 pixels and at least 20% of the component.
+Random sample consensus (RANSAC) draws two distinct pixels from a rejected component to define each line hypothesis. Pixels within 2 px of the line count as inliers. We maximize the inlier count, breaking ties by favoring the smaller sum of perpendicular inlier distances. Each component has a fixed pool of at most 1,024 sampled pixels and up to 64 trials. We recompute inliers for the winning hypothesis using all pixels in the component, refit by orthogonal least squares, and recompute inliers about the refined line. We require at least 24 inliers and an inlier fraction of at least 20%.
 
-If $m$ of $N$ available points belong to the desired structure, one draw of two distinct points gives two inliers with probability $m(m-1)/(N(N-1))$. Given a fixed pool, the probability of drawing at least one such pair in $T$ independent trials is
+If $m$ of the $N$ pixels in the fixed sampling pool belong to the target structure, one draw of two distinct pixels gives two inliers with probability $m(m-1)/(N(N-1))$, for $N\ge2$. The probability of obtaining at least one such pair in $T$ independent trials is
 
 ```math
 1-\left(1-\frac{m(m-1)}{N(N-1)}\right)^T.
 ```
 
-For large $N$ this is approximately $1-(1-w^2)^T$, where $w=m/N$. The expression describes drawing a useful sample. A competing structure can still win, and sampling cannot recover pixels outside the original component. [Fischler and Bolles (1981)][ransac].
+For large $N$ this probability approaches $1-(1-w^2)^T$, where $w=m/N$. The expression concerns sampling a pair from the target structure. A different structure can still achieve a higher inlier count. Refitting is restricted to pixels within the original component. [Fischler and Bolles (1981)][ransac].
 
-The prototype applies RANSAC to a limited number of rejected components. Area alone favors widespread foreground changes. The final priority combines area $A$, ordinary-fit contrast $C$, and ordinary-fit aspect ratio $r$,
+The detector ranks rejected components before drawing hypotheses. The ranking combines the component area $A$ in pixels with the initial-fit contrast $C$ and aspect ratio $r$.
 
 ```math
 q=\log(1+A/24)\,\mathrm{clip}(C/15,0,1)\,\min(r/3,1).
 ```
 
-The logarithm compresses the range of area values, and the other factors saturate at the respective ordinary thresholds. An undefined contrast receives zero contrast weight. The 64 highest-priority eligible components are considered. This budget makes ranking a source of misses before any RANSAC hypothesis is generated.
+The logarithm compresses the range of component sizes. The contrast and aspect-ratio weights saturate at the thresholds for the initial fit. An undefined contrast gives zero contrast weight. We attempt a refit on at most 64 components, breaking equal priority scores by descending area. A trail in a lower-ranked component cannot be recovered by this stage.
 
-The full fitted extent $L$ is the distance between extreme projections of the inliers. A large $L$ can result from two separated groups with little support between them. To measure continuity, pixels within 1.5 px of the axis are projected and rounded into one-pixel longitudinal bins. The detector splits the occupied bins at gaps and measures the longest contiguous support interval $\ell_{\max}$. The final configuration uses a refitted-axis contrast threshold of 9 DN and $\ell_{\max}\ge45$ px. The ordinary fit continues to use its own 15 DN contrast threshold. The restriction applies to refits, where isolated portions of a broader component can otherwise form a long but sparsely supported axis.
+The fitted span $L$ is the distance between the extreme inlier projections. Two separated clusters can give a large span with little support between them. We project pixels within 1.5 px of the fitted line onto its axis and round their positions to one-pixel bins. Consecutive occupied bins define intervals of pixel support, clipped to the fitted span. Let $\ell_{\max}$ be the length of the longest such interval. The final refit requires $C\ge9$ DN and $\ell_{\max}\ge45$ px in addition to the length and aspect-ratio criteria. The initial fit continues to use its 15 DN contrast threshold and has no minimum contiguous interval.
 
 ### 3.6 Sign-based gating and the scope of object classification
 
-For the set $P$ of distinct in-ROI pixels sampled along accepted support intervals, the signed fractions are
+For the nonempty set $P$ of distinct in-ROI pixels sampled along the support intervals of a geometrically accepted axis, define the positive and negative fractions as follows.
 
 ```math
-p_+=\frac{1}{|P|}\sum_{\mathbf x\in P}\mathbf 1\{S_t(\mathbf x)>0\},\qquad
-p_-=\frac{1}{|P|}\sum_{\mathbf x\in P}\mathbf 1\{S_t(\mathbf x)<0\}.
+p_+=\frac{1}{|P|}\sum_{\mathbf x\in P}\mathbf 1\{\Delta_t(\mathbf x)>0\},\qquad
+p_-=\frac{1}{|P|}\sum_{\mathbf x\in P}\mathbf 1\{\Delta_t(\mathbf x)<0\}.
 ```
 
-Zero-valued samples remain in the denominator. The historical experiments first rejected axes with $p_-\ge0.75$ to target disappearance residuals. A later experiment required $p_+\ge0.75$ to exclude mixed-sign axes as well. The final configuration retains both checks. On the same nonempty sample set, the positive requirement implies $p_-\le0.25$. This gate is applied after the geometric and contrast checks to both ordinary and refitted axes. It favors appearance in the current exposure, including appearances caused by non-meteor phenomena.
+The denominator includes zero-valued samples. To suppress disappearance residuals, the first sign-based configuration rejected axes with $p_-\ge0.75$. The final configuration retains that condition and also requires $p_+\ge0.75$, which implies $p_-\le0.25$ for a nonempty sample set. These conditions follow the geometric and contrast checks for both initial and refitted axes. Their role is to favor structures that appear in the current frame. New residuals also arise from clouds and moving foreground objects.
 
-Aircraft and satellites can yield sequences of consistent segments across exposures. Aircraft lighting may also produce repeated bright points along a track. Clouds and moving foreground boundaries can produce broad or deformed residuals. Cross-frame persistence, periodicity, and transverse intensity profiles are therefore possible classification features. A convolutional neural network could instead learn features from residual patches or stacks and estimate class scores. Evaluation of such a classifier would require reliable class labels and splits by observing night, since nearby frames can share nearly identical backgrounds. No classifier was trained or tested in these experiments. [LeCun et al. (1998)][cnn].
+Aircraft and satellites can yield sequences of consistent segments across exposures. Aircraft lighting may also produce repeated bright points along a track. Clouds and moving foreground boundaries can produce broad or deformed residuals. Cross-frame persistence, periodicity, and cross-trail pixel-value profiles are therefore possible classification features. A convolutional neural network could instead learn features from residual patches or stacks and estimate class scores. Evaluation of such a classifier would require reliable class labels and splits by observing night, since nearby frames can share nearly identical backgrounds. No classifier was trained or tested in these experiments. [LeCun et al. (1998)][cnn].
 
 ### 3.7 Computational workload
 
@@ -215,29 +217,31 @@ A dense Hough accumulator scans $F$ foreground points at $K$ trial angles, with 
 | B. 2021GEMINI | `_C150295.ORF`–`_C150330.ORF` | 35 | Three visually annotated meteors, including a faint trail and a faint short trail. |
 | C. Later 2024GEMINI interval | `_C140452.ORF`–`_C140527.ORF` | 75 | One visually annotated faint, short meteor. Its annotated length is 99.8 px and its absolute-difference profile contrast is 5 DN. |
 
-A is distributed with the program. B and C require the original local RAW collections. The sequences have no overlapping frames. C was recorded later on the same night and with the same framing as A, after a 23 s acquisition gap. It was reserved for comparison after the region settings had been selected using A and B. It therefore tests a previously unused interval under related observing conditions. The reference centerlines and tolerances were fixed from visual inspection before the respective detector comparisons. Disappearance of an annotated trail on the next pair was attributed to the original event.
+Sequence A is distributed with the main repository. Reproduction of B and C requires the original RAW collections. No frames overlap across sequences. C starts after a 23 s gap within the original 2024 acquisition and shares A’s observing night and framing. It was evaluated after the region settings had been selected on A and B. The Hough baseline used the settings from `config_examples/aircraft_trail_sample.yaml`, which had been estimated on A. Accordingly, the comparison on A describes performance on a development sequence for both methods.
+
+We set the reference centerlines and corridor widths by visual inspection before the corresponding detector comparisons. A disappearance residual in the frame following a meteor was attributed to the same event. The labels for B and C record visually confirmed trails. They do not constitute an exhaustive classification of all frames.
 
 ### 4.2 Execution protocol
 
-All primary comparisons used the same binned RAW loader, adjacent-frame ordering, full-frame ROI, disabled hooks, and disabled debug image saving. Detector plug-ins were selected through the normal CLI entry points. The `pair_report` output plug-in recorded successful pairs, including rejected candidates, and retained the available geometric evidence. Separate integration trials verified that a hook could attach annotations without changing pair decisions, that two spawn workers reproduced the serial decisions and geometry for the tested cases, and that a run could resume from existing progress. These checks concern pipeline behavior on the tested input. [[Plug-in System Architecture|Technical Processing Overview Plugin System Architecture]].
+All primary comparisons used the same RAW loader and input order, a full-frame ROI, and no pipeline hooks or debug image saving. We selected detectors using the CLI and used the `pair_report` output plugin to record candidate decisions, available line or axis geometry, and processing times for each pair. Separate integration trials compared decisions and geometry from serial processing and two worker processes started with `spawn`. They also checked annotation transfer through a hook and resumption after interruption. [[Plugin System Architecture|Technical Processing Overview Plugin System Architecture]].
 
-Timing used one worker and three runs per setting on macOS arm64 with Python 3.14.10, OpenCV 5.0.0, and NumPy 2.5.5. A detector time is the sum over the pairs in one run. End-to-end time includes RAW reading, copies of candidate files, and report and progress output. Tables report the median of the three totals. Repeated runs on the same RAW frames primarily assess timing variability and deterministic output.
+We timed each configuration three times with one worker on macOS arm64, using Python 3.14.10, OpenCV 5.0.0, and NumPy 2.5.5. The detector time is the sum over all pairs in a run. CLI elapsed time also includes RAW reading, candidate file copying, and report and progress output. We report the median of the three totals for each time measure. The repeats use identical frames and assess timing variability and repeatability.
 
-### 4.3 Candidate and trajectory metrics
+### 4.3 Candidate decisions and trail coverage
 
-An image is a candidate when the detector's frame flag $Y_i$ is one. For geometry, a detected segment is retained for comparison if its orientation differs from the reference by at most $15^\circ$. The portion inside the annotated corridor is projected onto the reference axis. If $\mathcal U$ is the union of these projected intervals and $L^\ast$ is the reference-axis length, coverage is
+Let $Y_i$ indicate whether the detector selects the current frame of pair $i$. For trail coverage, we accept a segment for comparison if its orientation differs from the reference centerline by at most $15^\circ$, regardless of endpoint order. We clip it to the annotated corridor and project it onto the centerline. Let $\mathcal U$ be the union of the projections and $L^\ast$ the reference centerline length. The fraction of the reference length covered is
 
 ```math
 c=\frac{|\mathcal U\cap[0,L^\ast]|}{L^\ast}.
 ```
 
-Taking a union prevents multiple overlapping segments from inflating coverage. Hough geometry comes from the returned segments. LSD and Radon coverage uses accepted subpixel segments, and region coverage uses accepted axis-support intervals. A trajectory match requires both $Y_i=1$ and $c\ge0.50$. The report distinguishes the number of candidate images, the number of annotated meteor images among the candidates, and the number of matched meteor trajectories.
+The measure in the numerator is interval length. Taking the union counts overlapping segments once. We use the returned Hough segments, accepted subpixel segments for LSD and Radon, and accepted axis-support intervals for the connected-component detector. A trail match requires both $Y_i=1$ and $c\ge0.50$. We report the total number of candidate frames, the number of annotated meteor frames among those candidates, and the number of trail matches separately.
 
 ## 5. Results
 
 ### 5.1 Initial comparison on the bundled sequence
 
-| Detector | Candidates / 11 | Trajectory matches / 2 | Long-trail coverage | Short-trail coverage | Detector time / CLI time |
+| Detector | Candidates / 11 | Trail matches / 2 | Long-trail coverage | Short-trail coverage | Detector time / CLI time |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Probabilistic Hough | 11 | 2 | 94.8% | 63.4% | 0.087 / 6.93 s |
 | Initial connected-component detector | 3 | 1 | 100.0% | 0.0% | 4.22 / 11.13 s |
@@ -245,7 +249,7 @@ Taking a union prevents multiple overlapping segments from inflating coverage. H
 | White top-hat–LSD | 11 | 2 | 78.3% | 51.1% | 3.81 / 10.92 s |
 | Windowed Radon | 11 | 2 | 99.8% | 79.4% | 1.31 / 8.28 s |
 
-The Hough and two LSD configurations and the windowed Radon detector selected the same 11 frames. The DoG–LSD and Radon variants nevertheless localized more of the short trail than Hough. The white top-hat configuration passed the 50% coverage criterion with 51.1%. These measurements characterize the same annotated event on the same RAW pair. The initial region method reduced the candidate set to three images. Its measured short-trail component had an ordinary-fit aspect ratio of 1.85 and a contrast of 10 DN, so the fitted axis was rejected. Figure 2 shows where that rejected axis lay relative to the reference corridor.
+The Hough, DoG–LSD, white top-hat–LSD, and windowed Radon configurations selected the same 11 frames. DoG–LSD and windowed Radon covered more of the short trail than the Hough baseline. The white top-hat–LSD result, at 51.1%, was just above the 50% match threshold. The initial connected-component detector selected three frames. Its fit to the component containing the short trail gave an aspect ratio of 1.85 and a contrast of 10 DN, both below the acceptance thresholds. Figure 2 shows this rejected axis relative to the annotated corridor.
 
 ![Figure 2. Logged detections for the same short meteor, with the annotated corridor, accepted trajectories, and the rejected initial region axis](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/meteor-algorithm-comparison/bundled-short-trail-detectors.png)
 
@@ -279,17 +283,17 @@ At 9 DN, the two bundled frames with meteor disappearance residuals again became
 
 ### 5.3 Fixed final configuration
 
-The final region configuration used the three-term ranking, at most 64 refits, a refit contrast threshold of 9 DN, the positive and negative settings of 75%, and a minimum longest continuous refit interval of 45 px. For A and B, the comparison joins the archived Hough and final region reports on identical frame pairs. The timing measurements for these two sequences came from different runs of the development experiments. C used an alternating head-to-head comparison.
+The final connected-component detector used the three-term ranking, at most 64 refits per pair, a 9 DN contrast threshold for refits, the polarity conditions in Section 3.6, and a minimum contiguous support length of 45 px for refits. For A and B, we aligned archived Hough and region logs by frame pair. The runtime figures for these sequences came from separate development trials. For C, we alternated the order in which the detectors were run.
 
-| Sequence | Candidates, Hough → region | Annotated meteor images among candidates | Trajectory matches | Detector time, Hough → region | CLI time, Hough → region |
+| Sequence | Candidates, Hough → region | Annotated meteor images among candidates | Trail matches | Detector time, Hough → region | CLI time, Hough → region |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | A. Development | 11 → 2 / 11 | 2 → 2 / 2 | 2 → 2 / 2 | 0.087 → 4.495 s | 6.93 → 11.220 s |
 | B. Development | 31 → 14 / 35 | 3 → 3 / 3 | 1 → 3 / 3 | 0.318 → 1.926 s | 18.879 → 20.518 s |
 | C. Unused during threshold selection | 66 → 4 / 75 | 1 → 0 / 1 | 0 → 0 / 1 | 0.688 → 31.437 s | 43.929 → 74.831 s |
 
-In C, the end-to-end ranges over three repeats were 43.497–44.406 s for Hough and 74.399–75.981 s for the region detector. The median difference was 30.902 s. The candidate sets and returned geometry were identical across the three repeats within each method. Differences in serialization and candidate copying are included in the CLI times along with the detector work.
+Across three runs on C, CLI elapsed times ranged from 43.497 to 44.406 s for the Hough baseline and from 74.399 to 75.981 s for the connected-component detector. The difference between the two medians was 30.902 s. Within each method, all three runs returned the same decisions and geometry.
 
-The only annotated meteor in C occurred in `_C140521.ORF`, Figure 5. Hough selected the frame and returned 504 segments. Their combined reference coverage was 0%. The region detector rejected the frame. An expanded diagnostic report showed a component ranked sixth for refitting. Its refitted axis covered 48.6% of the annotated trail before acceptance, but its local contrast was 6 DN and its longest supported interval was 44.0 px. Both metrics fell below the fixed requirements, and the geometry was rejected before polarity was considered.
+The sole annotated meteor in C appeared in `_C140521.ORF` (Figure 5). The Hough baseline selected that frame, but its 504 returned segments covered 0% of the annotated trail. The connected-component detector rejected the frame. With an expanded diagnostic reporting limit, the component ranked sixth for refitting produced an axis that covered 48.6% of the annotated trail before the acceptance checks. Its contrast was 6 DN, and its longest contiguous support interval was 44.0 px. Both were below their respective thresholds. The axis was rejected before the polarity checks.
 
 ![Figure 5. Seven consecutive RAW crops and temporal-difference images used to annotate the short 2024 meteor](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/meteor-algorithm-comparison/c140521-raw-review.png)
 
@@ -303,7 +307,7 @@ The only annotated meteor in C occurred in `_C140521.ORF`, Figure 5. Hough selec
 
 ### 6.1 Paired candidate decisions
 
-The two detectors make a binary decision for every pair. Let $b$ be the number selected only by Hough, $c$ the number selected only by the region detector, and $n$ the number of shared input pairs. The reduction in candidate rate is $(b-c)/n$. The table uses aligned logs from the two methods.
+We cross-tabulated the paired candidate decisions. Let $b_H$ be the number selected only by the Hough baseline, $b_R$ the number selected only by the connected-component detector, and $n$ the number of shared frame pairs. The reduction in candidate rate is $(b_H-b_R)/n$.
 
 | Sequence | Both candidates | Hough only | Region only | Neither | Candidate-rate reduction |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -311,9 +315,9 @@ The two detectors make a binary decision for every pair. Let $b$ be the number s
 | B | 13 | 18 | 1 | 3 | 48.6 percentage points |
 | C | 4 | 62 | 0 | 9 | 82.7 percentage points |
 
-The paired table gives the workload change and the extent to which the methods disagree. It also reveals that the smaller region candidate set in B included one image absent from the Hough set. Candidate sets are not generally nested. Under the bundled owner-confirmed labels, meteor images accounted for 2 of 11 Hough candidates and 2 of 2 final region candidates. Similar precision estimates are unavailable for B and C because their annotations cover the verified trails and do not exhaustively classify all candidate images.
+In B, the connected-component detector selected one frame that the Hough baseline omitted. In A, the owner-confirmed labels put a meteor in 2 of 11 Hough candidates and in 2 of 2 final region candidates. The annotations for B and C cover visually confirmed trails but do not establish labels for all candidate frames. The candidate rate therefore measures review workload. Precision and false-positive rate require more complete labels.
 
-A conventional paired test based on independent pairs would discard temporal dependence. Here adjacent pairs share a RAW exposure and can share moving foregrounds or aircraft tracks. For an exploratory description of within-interval variability in C, we used circular block resampling of $d_i=Y_{i,\mathrm H}-Y_{i,\mathrm R}$. Each resample concatenates contiguous blocks started at uniformly sampled indices, wraps at the end of the sequence, and truncates the result to $n$ observations. We used 20,000 draws per block length with seed 0 and report the 2.5th and 97.5th percentiles of the bootstrap mean. [Politis and Romano (1991)][blocks].
+Adjacent pairs share a RAW frame and may also share aircraft tracks or moving foreground structure. We used a circular block bootstrap to examine the variability of the paired difference $`d_i=Y_{i,\mathrm H}-Y_{i,\mathrm R}`$ within C. Each replicate concatenates blocks of consecutive differences with start positions sampled uniformly with replacement. A block that reaches the end of the sequence wraps to the beginning. We truncate to $n$ observations and calculate their mean. For each block length, we generated 20,000 replicates with seed 0 and report the 2.5th and 97.5th percentiles. [Politis and Romano (1991)][blocks].
 
 | Block length | 95% percentile range of the candidate-rate reduction in C |
 | ---: | ---: |
@@ -321,27 +325,27 @@ A conventional paired test based on independent pairs would discard temporal dep
 | 8 pairs | 72.0–92.0 percentage points |
 | 12 pairs | 72.0–93.3 percentage points |
 
-These ranges describe resampled versions of this interval. They rely on contiguous blocks representing its local dependence and on an approximate stationarity assumption. Their scope is within-interval variation.
+The exploratory intervals describe within-sequence variability under an approximate stationarity assumption. Varying the block length checks the sensitivity of the result to this resampling choice. The intervals do not estimate variability across observing nights.
 
-### 6.2 Trajectory matches and uncertainty
+### 6.2 Trail matches and uncertainty
 
-On C the two detectors each matched 0 of 1 annotated meteors. Even under a simple independent Bernoulli model, the two-sided 95% Clopper–Pearson interval for 0 of 1 is 0–97.5%. The analogous formal intervals are 15.8–100% for 2 of 2 and 29.2–100% for 3 of 3. Those latter counts come from development sequences used for threshold selection. These intervals illustrate the limited precision of such small positive samples. Population sensitivity requires an independent validation sample. A general performance study would require exhaustive or prospectively specified labels across observing nights, including non-meteor tracks and faint positives. [Clopper and Pearson (1934)][cp].
+Neither method matched the sole annotated trail in C. Under an independent Bernoulli model, 0 matches in 1 trial gives a two-sided 95% Clopper–Pearson interval of 0–97.5%. Applying the same calculation to 2 of 2 in A and 3 of 3 in B gives 15.8–100% and 29.2–100%, respectively. These calculations illustrate the uncertainty associated with small denominators. A and B were used to select thresholds, and C shares the observing conditions of A. Estimating detection sensitivity across nights requires independent acquisitions with prospectively specified labeling and evaluation rules. [Clopper and Pearson (1934)][cp].
 
 ## 7. Discussion
 
-The bundled comparison separates trial-stage evidence from final localization. DoG–LSD and Radon integrated or linked a greater extent of the short trail than Hough, while all three selected the same frames in that sequence. Component fitting reduced the review set but was sensitive to background pixels attached to the trail. RANSAC addressed the resulting geometry failure when the component entered the finite refitting budget. The ranking improvement made that entry more likely for the short bundled meteor. Once low-contrast refits were allowed, polarity and continuous support became important for distinguishing genuine short lines from disappearance residuals and fragmented foreground edges.
+On the bundled sequence, DoG–LSD and windowed Radon covered more of the short trail without reducing the number of frames selected for review. The initial connected-component fit was sensitive to adjoining background residuals. RANSAC recovered the short trail once the component entered the refit budget, which depended on its ranking. Reducing the refit contrast threshold to 9 DN recovered faint trails in B and admitted several foreground axes in A. The polarity and contiguous-support checks removed specific sources of extra candidates in the development sequences.
 
-The later interval exposed a different failure mode. A locally plausible refit remained below both contrast and continuous support constraints. Its 6 DN contrast indicates that accepting a 44 px interval alone would have been insufficient under the fixed configuration. Conversely, Hough retained the exposure on evidence elsewhere in the frame. The large reduction in candidate workload in C therefore comes with a missed annotated meteor exposure. The apparent trade-off depends on how review cost, detector runtime, and the ability to recover faint trails are valued. A hybrid selection rule or adaptive thresholds would require additional evaluation with predeclared settings.
+On the unused interval, the region detector’s diagnostic refit fell below both the contrast and the contiguous-support thresholds. Relaxing the 45 px threshold alone would have left the 6 DN contrast below the 9 DN requirement. The Hough baseline selected the meteor frame even though its output segments did not cover the trail. The fixed region configuration reduced the review set while excluding this annotated event.
 
-The measured detector-only timings favored Hough in these runs. The region pipeline evaluates geometric and intensity properties of many connected components and may attempt RANSAC within its budget. This provides better evidence for diagnosing individual axes, while increasing the work done per pair. Runtime comparisons across implementations should separate component counts, search configuration, report output, and file I/O. The time results here apply to the specific software and input sequences measured.
+The Hough baseline had the shortest detector and CLI times in the reported comparisons. The connected-component detector measures the geometry and pixel-value profiles of many components and may refit up to 64 per pair. The CLI timings also reflect implementation-specific costs such as logging and file I/O. The reported differences therefore apply to the tested implementations and inputs.
 
 ## 8. Conclusion
 
-The experiments demonstrate that preprocessing, candidate selection, and trajectory localization can change independently. In the bundled sequence, DoG–LSD and windowed Radon gave substantial coverage of the short trail. The final region procedure reduced candidate counts and preserved the five development annotations by combining robust refitting, polarity, and uninterrupted support. On a later interval with unused frames, it reduced the number of candidates from 66 to 4 and discarded the frame containing a verified faint short meteor. Any assessment of wider applicability needs both review workload and localized trajectory metrics, measured on independent and more fully labeled acquisitions.
+In the bundled sequence, DoG–LSD and windowed Radon covered more of the short reference trail than the Hough baseline. The final connected-component detector matched all five annotated trails in the development sequences while selecting fewer frames. In the later same-night interval, it reduced the number of candidate frames from 66 to 4 and excluded the frame containing the only annotated meteor. Neither method matched that trail. The results support a reduction in review workload under the tested conditions and show why candidate decisions and trail localization need to be evaluated separately on independent acquisitions.
 
 ## Appendix A. Elementary implementations
 
-The following Python blocks can be executed in order. They take same-shaped two-dimensional `uint16` images after 2×2 RAW binning. OpenCV supplies the standard image operators, while direct loops expose the profile sampling, voting procedure for the region refit, and full-window Radon projection. Section 5 reports timings for the experiment plug-ins.
+The following Python blocks can be executed in order. They take same-shaped two-dimensional `uint16` images after 2×2 RAW binning. OpenCV supplies the standard image operators, while direct loops expose the profile sampling, voting procedure for the region refit, and full-window Radon projection. Section 5 reports timings for the experiment plugins.
 
 ### A.1 Residuals and preprocessing
 
@@ -467,7 +471,7 @@ def radon_segment(dog):
 
 ### A.4 Connected components, RANSAC refitting, and polarity
 
-The component loop visits every measurable component. RANSAC has access to its full point set, and the reference code uses a fixed seed. Longitudinal positions exactly halfway between bins are rounded toward the higher bin in this example. The production plug-in saves ordinary accepted fits first and applies the 64-component budget and priority score only to rejected components. The final sign gate operates on both types of production axis.
+The component loop visits every measurable component. RANSAC has access to its full point set, and the reference code uses a fixed seed. Longitudinal positions exactly halfway between bins are rounded toward the higher bin in this example. The experimental plugin saves ordinary accepted fits first and applies the 64-component budget and priority score only to rejected components. The final sign gate operates on both types of production axis.
 
 ```python
 def components(absolute):
@@ -582,7 +586,7 @@ print("Accepted refit spans", len(all_refits(current, previous)))
 
 ## Appendix B. Reproduction of the comparisons and figures
 
-The experiment record is stored in the main repository at commit `817c831` on `feature/2_0_1`. It provides the RAW ranges and hashes, the exact plug-in settings, and the command-line procedure. The detector modules and annotations are in `experiments/region_comparison`. Reproducing B and C requires the original local RAW sequences.
+The experiment record is stored in the main repository at commit `817c831` on `feature/2_0_1`. It provides the RAW ranges and hashes, the exact plugin settings, and the command-line procedure. The detector modules and annotations are in `experiments/region_comparison`. Reproducing B and C requires the original local RAW sequences.
 
 ```bash
 git show 817c831:docs/detector_comparison_2.0.1_ja.md
@@ -644,8 +648,10 @@ def block_interval(delta, block_size, draws=20_000):
 7. LeCun, Y., Bottou, L., Bengio, Y., and Haffner, P. (1998). Gradient-based learning applied to document recognition. *Proceedings of the IEEE*, 86(11), 2278–2324. [Article][cnn].
 8. Clopper, C. J., and Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. *Biometrika*, 26(4), 404–413. [Article][cp].
 9. Politis, D. N., and Romano, J. P. (1991). *A circular block-resampling procedure for stationary data*. Stanford University Technical Report EFS NSF 370. [Technical report][blocks].
-10. OpenCV. [Image Filtering][ocv-filter], [Feature Detection][ocv-hough], and [Structural Analysis and Shape Descriptors][ocv-shape].
+10. Matas, J., Galambos, C., and Kittler, J. (2000). Robust detection of lines using the progressive probabilistic Hough transform. *Computer Vision and Image Understanding*, 78(1), 119–137. [Article][ppht].
+11. OpenCV. [Image Filtering][ocv-filter], [Feature Detection][ocv-hough], and [Structural Analysis and Shape Descriptors][ocv-shape].
 
+[ppht]: https://doi.org/10.1006/cviu.1999.0831
 [duda]: https://comp-eng.binus.ac.id/files/2012/04/R.O.-Duda-Use-of-the-hough-transformation-to-detect-lines-and-curves-in-pictures1.pdf
 [lowe]: https://doi.org/10.1023/B:VISI.0000029664.99615.94
 [lsd]: https://doi.org/10.5201/ipol.2012.gjmr-lsd
