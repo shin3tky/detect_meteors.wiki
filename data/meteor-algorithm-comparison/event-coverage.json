@@ -1,0 +1,287 @@
+{
+  "A": {
+    "input_sha256": "5fba0cf7dbee10d0fcf5d891eb6e1597ac635d486b8306b42f71558ab6f6a3b0",
+    "events": [
+      {
+        "appearance_frame": "_C140338.ORF",
+        "following_frame": "_C140339.ORF",
+        "methods": {
+          "hough": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.9482471906337663,
+              "match": true
+            },
+            "following": {
+              "candidate": true,
+              "coverage": 0.9294005005627132,
+              "match": true
+            },
+            "event_match": true
+          },
+          "dog_lsd": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.9986589253724695,
+              "match": true
+            },
+            "following": {
+              "candidate": true,
+              "coverage": 0.9977435528388011,
+              "match": true
+            },
+            "event_match": true
+          },
+          "region": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 1.0,
+              "match": true
+            },
+            "following": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": true
+          }
+        }
+      },
+      {
+        "appearance_frame": "_C140344.ORF",
+        "following_frame": "_C140345.ORF",
+        "methods": {
+          "hough": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.6340248962655602,
+              "match": true
+            },
+            "following": {
+              "candidate": true,
+              "coverage": 0.675933609958506,
+              "match": true
+            },
+            "event_match": true
+          },
+          "dog_lsd": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.8432379504951698,
+              "match": true
+            },
+            "following": {
+              "candidate": true,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": true
+          },
+          "region": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 1.0,
+              "match": true
+            },
+            "following": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": true
+          }
+        }
+      }
+    ]
+  },
+  "B": {
+    "input_sha256": "1184851a941556cad92421847946cb406481c5e1f11ac5faf1768211e21dbd33",
+    "events": [
+      {
+        "appearance_frame": "_C150303.ORF",
+        "following_frame": "_C150304.ORF",
+        "methods": {
+          "hough": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.8870669759947664,
+              "match": true
+            },
+            "following": {
+              "candidate": true,
+              "coverage": 0.8526188904166844,
+              "match": true
+            },
+            "event_match": true
+          },
+          "dog_lsd": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.9134692756515993,
+              "match": true
+            },
+            "following": {
+              "candidate": true,
+              "coverage": 0.8923694728972423,
+              "match": true
+            },
+            "event_match": true
+          },
+          "region": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.7531111661972602,
+              "match": true
+            },
+            "following": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": true
+          }
+        }
+      },
+      {
+        "appearance_frame": "_C150319.ORF",
+        "following_frame": "_C150320.ORF",
+        "methods": {
+          "hough": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.0,
+              "match": false
+            },
+            "following": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": false
+          },
+          "dog_lsd": {
+            "appearance": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "following": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": false
+          },
+          "region": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.9019036133850852,
+              "match": true
+            },
+            "following": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": true
+          }
+        }
+      },
+      {
+        "appearance_frame": "_C150326.ORF",
+        "following_frame": "_C150327.ORF",
+        "methods": {
+          "hough": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.0,
+              "match": false
+            },
+            "following": {
+              "candidate": true,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": false
+          },
+          "dog_lsd": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.0,
+              "match": false
+            },
+            "following": {
+              "candidate": true,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": false
+          },
+          "region": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.9130058587493219,
+              "match": true
+            },
+            "following": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": true
+          }
+        }
+      }
+    ]
+  },
+  "C": {
+    "input_sha256": "fd2e5b3b1ba36c9a5161747cc85b66673746eb67d33d891a7d4baaa1c4ef7b06",
+    "events": [
+      {
+        "appearance_frame": "_C140521.ORF",
+        "following_frame": "_C140522.ORF",
+        "methods": {
+          "hough": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.0,
+              "match": false
+            },
+            "following": {
+              "candidate": true,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": false
+          },
+          "dog_lsd": {
+            "appearance": {
+              "candidate": true,
+              "coverage": 0.0,
+              "match": false
+            },
+            "following": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": false
+          },
+          "region": {
+            "appearance": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "following": {
+              "candidate": false,
+              "coverage": 0.0,
+              "match": false
+            },
+            "event_match": false
+          }
+        }
+      }
+    ]
+  }
+}

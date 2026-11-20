@@ -237,6 +237,8 @@ c=\frac{|\mathcal U\cap[0,L^\ast]|}{L^\ast}.
 
 The measure in the numerator is interval length. Taking the union counts overlapping segments once. We use the returned Hough segments, accepted subpixel segments for LSD and Radon, and accepted axis-support intervals for the connected-component detector. A trail match requires both $Y_i=1$ and $c\ge0.50$. We report the total number of candidate frames, the number of annotated meteor frames among those candidates, and the number of trail matches separately.
 
+A meteor and its following-pair residual can yield two matches from a single event. Section 6.3 reports both the number of events matched in the appearance pair and the number matched in either the appearance or following pair. We use the same reference axis and corridor for the two pairs and count at most one match per event. The appearance-frame outcome remains the measure of whether the detector selected the original meteor exposure.
+
 ## 5. Results
 
 ### 5.1 Initial comparison on the bundled sequence
@@ -283,13 +285,13 @@ At 9 DN, the two bundled frames with meteor disappearance residuals again became
 
 ### 5.3 Fixed final configuration
 
-The final connected-component detector used the three-term ranking, at most 64 refits per pair, a 9 DN contrast threshold for refits, the polarity conditions in Section 3.6, and a minimum contiguous support length of 45 px for refits. For A and B, we aligned archived Hough and region logs by frame pair. The runtime figures for these sequences came from separate development trials. For C, we alternated the order in which the detectors were run.
+The final connected-component detector used the three-term ranking, at most 64 refits per pair, a 9 DN contrast threshold for refits, the polarity conditions in Section 3.6, and a minimum contiguous support length of 45 px for refits. For A and B, we aligned archived Hough and region logs by frame pair. Their runtimes are descriptive values from separate development trials. The differences within those rows do not come from a controlled, alternating-order comparison. For C, we alternated the order in which the detectors were run.
 
-| Sequence | Candidates, Hough → region | Annotated meteor images among candidates | Trail matches | Detector time, Hough → region | CLI time, Hough → region |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| A. Development | 11 → 2 / 11 | 2 → 2 / 2 | 2 → 2 / 2 | 0.087 → 4.495 s | 6.93 → 11.220 s |
-| B. Development | 31 → 14 / 35 | 3 → 3 / 3 | 1 → 3 / 3 | 0.318 → 1.926 s | 18.879 → 20.518 s |
-| C. Unused during threshold selection | 66 → 4 / 75 | 1 → 0 / 1 | 0 → 0 / 1 | 0.688 → 31.437 s | 43.929 → 74.831 s |
+| Sequence | Candidates, Hough → region | Annotated meteor images among candidates | Trail matches | Detector time, Hough → region | CLI time, Hough → region | Timing protocol |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| A. Development | 11 → 2 / 11 | 2 → 2 / 2 | 2 → 2 / 2 | 0.087 → 4.495 s | 6.93 → 11.220 s | Medians from separate development trials |
+| B. Development | 31 → 14 / 35 | 3 → 3 / 3 | 1 → 3 / 3 | 0.318 → 1.926 s | 18.879 → 20.518 s | Medians from separate development trials |
+| C. Unused during threshold selection | 66 → 4 / 75 | 1 → 0 / 1 | 0 → 0 / 1 | 0.688 → 31.437 s | 43.929 → 74.831 s | Same experiment with alternating order, median of three runs per method |
 
 Across three runs on C, CLI elapsed times ranged from 43.497 to 44.406 s for the Hough baseline and from 74.399 to 75.981 s for the connected-component detector. The difference between the two medians was 30.902 s. Within each method, all three runs returned the same decisions and geometry.
 
@@ -329,15 +331,47 @@ The exploratory intervals describe within-sequence variability under an approxim
 
 ### 6.2 Trail matches and uncertainty
 
-Neither method matched the sole annotated trail in C. Under an independent Bernoulli model, 0 matches in 1 trial gives a two-sided 95% Clopper–Pearson interval of 0–97.5%. Applying the same calculation to 2 of 2 in A and 3 of 3 in B gives 15.8–100% and 29.2–100%, respectively. These calculations illustrate the uncertainty associated with small denominators. A and B were used to select thresholds, and C shares the observing conditions of A. Estimating detection sensitivity across nights requires independent acquisitions with prospectively specified labeling and evaluation rules. [Clopper and Pearson (1934)][cp].
+Neither method matched the sole annotated trail in C. Under an independent Bernoulli model, 0 matches in 1 trial gives a two-sided 95% Clopper–Pearson interval of 0–97.5%. Applying the same calculation to 2 of 2 in A and 3 of 3 in B gives 15.8–100% and 29.2–100%, respectively. These calculations illustrate the uncertainty associated with small denominators. A and B were used to select thresholds. C was withheld from threshold selection, but shares A’s observing night and framing. This experiment provides no external validation across observing nights, cameras, or exposure settings. Estimating sensitivity across those conditions requires independent acquisitions with prospectively specified labeling and evaluation rules. [Clopper and Pearson (1934)][cp].
+
+### 6.3 Event-level matches
+
+We reprocessed the saved logs from the later 11-, 35-, and 75-pair comparison in main-repository commit `e612cab`. The logs cover the Hough baseline, DoG–LSD, and the final region configuration. For each of the six annotated events, we checked the appearance pair and the pair immediately following it. A match in either pair required a candidate decision and at least 50% reference coverage in that pair. The entries show the number matched on appearance → the number matched in either pair, with the annotated event count in the denominator.
+
+| Sequence | Hough | DoG–LSD | Final region configuration |
+| --- | ---: | ---: | ---: |
+| A (2 events) | 2/2 → 2/2 | 2/2 → 2/2 | 2/2 → 2/2 |
+| B (3 events) | 1/3 → 1/3 | 1/3 → 1/3 | 3/3 → 3/3 |
+| C (1 event) | 0/1 → 0/1 | 0/1 → 0/1 | 0/1 → 0/1 |
+
+Hough matched both pairs for three events, DoG–LSD for two, and the region detector for none. No event matched only in the following pair. The event-level calculation deduplicates disappearance responses. The candidate counts in Section 5.3 still describe selection of the exposure containing the meteor. [Per-pair decisions and coverage](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/data/meteor-algorithm-comparison/event-coverage.json).
 
 ## 7. Discussion
+
+### 7.1 Scope of the observed differences
 
 On the bundled sequence, DoG–LSD and windowed Radon covered more of the short trail without reducing the number of frames selected for review. The initial connected-component fit was sensitive to adjoining background residuals. RANSAC recovered the short trail once the component entered the refit budget, which depended on its ranking. Reducing the refit contrast threshold to 9 DN recovered faint trails in B and admitted several foreground axes in A. The polarity and contiguous-support checks removed specific sources of extra candidates in the development sequences.
 
 On the unused interval, the region detector’s diagnostic refit fell below both the contrast and the contiguous-support thresholds. Relaxing the 45 px threshold alone would have left the 6 DN contrast below the 9 DN requirement. The Hough baseline selected the meteor frame even though its output segments did not cover the trail. The fixed region configuration reduced the review set while excluding this annotated event.
 
 The Hough baseline had the shortest detector and CLI times in the reported comparisons. The connected-component detector measures the geometry and pixel-value profiles of many components and may refit up to 64 per pair. The CLI timings also reflect implementation-specific costs such as logging and file I/O. The reported differences therefore apply to the tested implementations and inputs.
+
+### 7.2 Full-field integration of faint trails
+
+For a constant signal of $a$ DN per sample over $L$ independent samples with noise standard deviation $\sigma$, the sum has signal $La$ and noise standard deviation $\sigma\sqrt L$. Its signal-to-noise ratio is $a\sqrt L/\sigma$. A signal of 5 DN in each of 100 independent samples would therefore give ten times the single-sample S/N. The 5 DN reported for C is the **difference of medians** between the reference center and side bands. It does not establish a uniform 5 DN signal over 100 independent samples. The gain from integration also depends on the trail profile and spatial noise correlations. [Nir et al. (2018)][nir].
+
+The windowed Radon prototype only examines the eight tiles ranked highest by summed response. A faint trail in any other tile never enters the projection stage. A useful comparison would search the entire ROI without response-ranked tile selection, using a fast Radon transform (FRT) over finite segments at several lengths. The proposed statistic would divide each line sum by its noise standard deviation, including spatially varying variance and any material correlations. Filtering at the width of the point spread function is another option. A larger search also increases the opportunity for an extreme background response. Calibrate a threshold on the distribution of peak scores in reviewed background pairs in the development data, or at a prescribed review budget, before evaluating new data. Full-field FRT sensitivity and elapsed time were not measured in this study. [Nir et al. (2018)][nir].
+
+### 7.3 A common verifier for proposed segments
+
+The final region configuration combines RANSAC refitting with polarity and contiguous-support checks. The performance of that configuration does not establish the ranking of detectors under a shared verification rule. A follow-up comparison should record proposals in common coordinates and run each proposal set with and without the same verifier. The verifier should sample the signed difference about each proposed axis and use a common definition of supporting pixels, polarity fractions, longitudinal bin width, and minimum contiguous support. RANSAC remains a geometry-estimation step for the region detector. The original Hough frame-wide decision should be reported alongside the frame decision derived from the shared verifier.
+
+DoG–LSD and windowed Radon are useful controls because they covered 84.3% and 79.4% of the bundled short trail, with detector times of 1.43 s and 1.31 s over the 11 pairs. The follow-up should measure how much coverage survives verification, whether disappearance and foreground responses still add candidates, and the incremental runtime of verification.
+
+### 7.4 Noise-scaled thresholds across acquisition conditions
+
+The 9 and 15 DN decision thresholds and the 70 DN clipping cap for the LSD input are specific to the current analysis images. A local scale estimate can be formed by subtracting the tile median from sky residuals and multiplying their median absolute deviation (MAD) by 1.4826. The coefficient gives a standard-deviation estimate under Gaussian noise. For example, a positive pixel can pass if its centered response exceeds $`k\widehat\sigma`$. Estimate scale at the relevant processing stage. A pixel threshold, the scale of a line sum, and the clipping level used for 8-bit quantization have different roles.
+
+Expressing a threshold in local noise units reduces dependence on the DN scale. Field structure, spatial correlations after filtering, and the number of searched lines can still change candidate rates at the same multiplier. Compare fixed-DN and noise-scaled settings using a calibration split, then freeze the procedure and test on disjoint observing nights spanning cameras, ISO settings, exposure times, and sky conditions. Report candidate counts, appearance-pair trail coverage, event-level matches, and elapsed time.
 
 ## 8. Conclusion
 
@@ -635,6 +669,13 @@ def block_interval(delta, block_size, draws=20_000):
     indices = (starts[:, :, None] + np.arange(block_size)) % n
     samples = delta[indices.reshape(draws, -1)[:, :n]]
     return np.quantile(samples.mean(axis=1), [0.025, 0.975])
+```
+
+To reproduce the event-level calculation in Section 6.3, generate the comparison logs as described in `docs/ridge_beamlet_evaluation_2.0.1_ja.md` in main-repository commit `e612cab`. From the main checkout, the following command writes the decisions and coverage for both pairs of each annotated event as JSON.
+
+```bash
+PYTHONPATH=experiments/region_comparison .venv/bin/python \
+  ../detect_meteors.wiki/scripts/summarize_meteor_events.py "$work_dir/benchmark"
 ```
 
 ## References
