@@ -6,6 +6,8 @@
 
 [[日本語|Meteor Detection Algorithm Comparison (日本語)]]
 
+The [[follow-up evaluation with complete visual exposure labels|Meteor Detection Evaluation with Reviewed Labels]] reports precision and recall, a common segment verifier, temporal-median backgrounds, and synthetic trail recovery. The original measurements remain below for comparison.
+
 ## Abstract
 
 We evaluated five pipelines for detecting meteor trails in consecutive RAW night-sky photographs. All used adjacent-frame differencing. The pipelines comprised probabilistic Hough line detection, connected-component analysis, two variants of the Line Segment Detector (LSD) preceded by difference-of-Gaussians or white top-hat filtering, and the windowed Radon transform. We then evaluated RANSAC line refitting, difference polarity, and the length of contiguous pixel support as refinements to the connected-component detector. In the 11 bundled pairs, difference-of-Gaussians filtering followed by LSD covered 84.3% of the annotated short trail. The windowed Radon and Hough detectors covered 79.4% and 63.4%, respectively. The final connected-component detector matched all five annotated trails in the two development sequences. On 75 unused pairs acquired later on the same night with the same framing as the bundled sequence, it selected 4 frames for review, compared with 66 for the Hough baseline. The Hough baseline selected the frame containing the sole annotated meteor in this interval, but neither method recovered its trail. The median end-to-end processing times were 43.929 s for the Hough baseline and 74.831 s for the connected-component detector. The reduction in the number of frames selected for review was specific to the observed sequences. The small number of annotated trails and the related acquisition conditions limit conclusions about detection performance on other nights.
@@ -219,7 +221,7 @@ A dense Hough accumulator scans $F$ foreground points at $K$ trial angles, with 
 
 Sequence A is distributed with the main repository. Reproduction of B and C requires the original RAW collections. No frames overlap across sequences. C starts after a 23 s gap within the original 2024 acquisition and shares A’s observing night and framing. It was evaluated after the region settings had been selected on A and B. The Hough baseline used the settings from `config_examples/aircraft_trail_sample.yaml`, which had been estimated on A. Accordingly, the comparison on A describes performance on a development sequence for both methods.
 
-We set the reference centerlines and corridor widths by visual inspection before the corresponding detector comparisons. A disappearance residual in the frame following a meteor was attributed to the same event. The labels for B and C record visually confirmed trails. They do not constitute an exhaustive classification of all frames.
+We set the reference centerlines and corridor widths by visual inspection before the corresponding detector comparisons. A disappearance residual in the frame following a meteor was attributed to the same event. The original comparisons used axis annotations for B and C. The subsequent exposure-level review established meteor presence or absence for every RAW exposure, including confirmation of the faint trail in `_C140521.ORF`. See Section 6.4 for the updated evaluation.
 
 ### 4.2 Execution protocol
 
@@ -317,7 +319,7 @@ We cross-tabulated the paired candidate decisions. Let $b_H$ be the number selec
 | B | 13 | 18 | 1 | 3 | 48.6 percentage points |
 | C | 4 | 62 | 0 | 9 | 82.7 percentage points |
 
-In B, the connected-component detector selected one frame that the Hough baseline omitted. In A, the owner-confirmed labels put a meteor in 2 of 11 Hough candidates and in 2 of 2 final region candidates. The annotations for B and C cover visually confirmed trails but do not establish labels for all candidate frames. The candidate rate therefore measures review workload. Precision and false-positive rate require more complete labels.
+In B, the connected-component detector selected one frame that the Hough baseline omitted. In A, the owner-confirmed labels put a meteor in 2 of 11 Hough candidates and in 2 of 2 final region candidates. The paired candidate-rate reduction measures review workload. Exposure-level precision, recall, and the numbers of negative exposures among the removed candidates are now available from the full visual review in Section 6.4.
 
 Adjacent pairs share a RAW frame and may also share aircraft tracks or moving foreground structure. We used a circular block bootstrap to examine the variability of the paired difference $`d_i=Y_{i,\mathrm H}-Y_{i,\mathrm R}`$ within C. Each replicate concatenates blocks of consecutive differences with start positions sampled uniformly with replacement. A block that reaches the end of the sequence wraps to the beginning. We truncate to $n$ observations and calculate their mean. For each block length, we generated 20,000 replicates with seed 0 and report the 2.5th and 97.5th percentiles. [Politis and Romano (1991)][blocks].
 
@@ -345,6 +347,10 @@ We reprocessed the saved logs from the later 11-, 35-, and 75-pair comparison in
 
 Hough matched both pairs for three events, DoG–LSD for two, and the region detector for none. No event matched only in the following pair. The event-level calculation deduplicates disappearance responses. The candidate counts in Section 5.3 still describe selection of the exposure containing the meteor. [Per-pair decisions and coverage](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/data/meteor-algorithm-comparison/event-coverage.json).
 
+### 6.4 Complete visual labels and repeat measurements
+
+The owner visually reviewed all the exposures in B and in the full 2024GEMINI sequence, which includes A and C. Among the 62 exposures selected by Hough alone in C, 61 were negative and one contained the confirmed faint meteor. Hough and the region detector selected 65 and 4 negative exposures, respectively. Exposure recall was 1/1 for Hough and 0/1 for the region detector. Both had 0% coverage of that trail. On the full 327-pair sequence their exposure recall was 11/12 and 6/12. The geometrically annotated subset is reported separately. Repeated timings for all six original detector configurations on A–C use the same detector-only protocol. [[Confusion matrices, timings and reproduction|Meteor Detection Evaluation with Reviewed Labels]].
+
 ## 7. Discussion
 
 ### 7.1 Scope of the observed differences
@@ -359,13 +365,13 @@ The Hough baseline had the shortest detector and CLI times in the reported compa
 
 For a constant signal of $a$ DN per sample over $L$ independent samples with noise standard deviation $\sigma$, the sum has signal $La$ and noise standard deviation $\sigma\sqrt L$. Its signal-to-noise ratio is $a\sqrt L/\sigma$. A signal of 5 DN in each of 100 independent samples would therefore give ten times the single-sample S/N. The 5 DN reported for C is the **difference of medians** between the reference center and side bands. It does not establish a uniform 5 DN signal over 100 independent samples. The gain from integration also depends on the trail profile and spatial noise correlations. [Nir et al. (2018)][nir].
 
-The windowed Radon prototype only examines the eight tiles ranked highest by summed response. A faint trail in any other tile never enters the projection stage. A useful comparison would search the entire ROI without response-ranked tile selection, using a fast Radon transform (FRT) over finite segments at several lengths. The proposed statistic would divide each line sum by its noise standard deviation, including spatially varying variance and any material correlations. Filtering at the width of the point spread function is another option. A larger search also increases the opportunity for an extreme background response. Calibrate a threshold on the distribution of peak scores in reviewed background pairs in the development data, or at a prescribed review budget, before evaluating new data. Full-field FRT sensitivity and elapsed time were not measured in this study. [Nir et al. (2018)][nir].
+The windowed Radon prototype only examines the eight tiles ranked highest by summed response. A faint trail in any other tile never enters the projection stage. A useful comparison would search the entire ROI without response-ranked tile selection, using a fast Radon transform (FRT) over finite segments at several lengths. The proposed statistic would divide each line sum by its noise standard deviation, including spatially varying variance and any material correlations. Filtering at the width of the point spread function is another option. A larger search also increases the opportunity for an extreme background response. Calibrate a threshold on the distribution of peak scores in reviewed background pairs in the development data, or at a prescribed review budget, before evaluating new data. In the follow-up experiment, full-field FRT covered 100% of the reference in `_C140521.ORF`, which was outside all eight search windows. FRT also selected all 75 exposures in C, so the improved geometric coverage came with a low exposure precision of 1/75. [Nir et al. (2018)][nir].
 
 ### 7.3 A common verifier for proposed segments
 
 The final region configuration combines RANSAC refitting with polarity and contiguous-support checks. The performance of that configuration does not establish the ranking of detectors under a shared verification rule. A follow-up comparison should record proposals in common coordinates and run each proposal set with and without the same verifier. The verifier should sample the signed difference about each proposed axis and use a common definition of supporting pixels, polarity fractions, longitudinal bin width, and minimum contiguous support. RANSAC remains a geometry-estimation step for the region detector. The original Hough frame-wide decision should be reported alongside the frame decision derived from the shared verifier.
 
-DoG–LSD and windowed Radon are useful controls because they covered 84.3% and 79.4% of the bundled short trail, with detector times of 1.43 s and 1.31 s over the 11 pairs. The follow-up should measure how much coverage survives verification, whether disappearance and foreground responses still add candidates, and the incremental runtime of verification.
+DoG–LSD and windowed Radon are useful controls because they covered 84.3% and 79.4% of the bundled short trail, with detector times of 1.43 s and 1.31 s over the 11 pairs. The follow-up applies a shared final verifier with fixed-DN and local-noise thresholds. It measures candidate count, exposure recovery, and geometric matches at the same polarity and contiguous-support settings. The native proposal budget and thresholds still differ across pipelines. [[Shared-verifier results|Meteor Detection Evaluation with Reviewed Labels]].
 
 ### 7.4 Noise-scaled thresholds across acquisition conditions
 
@@ -373,9 +379,13 @@ The 9 and 15 DN decision thresholds and the 70 DN clipping cap for the LSD input
 
 Expressing a threshold in local noise units reduces dependence on the DN scale. Field structure, spatial correlations after filtering, and the number of searched lines can still change candidate rates at the same multiplier. Compare fixed-DN and noise-scaled settings using a calibration split, then freeze the procedure and test on disjoint observing nights spanning cameras, ISO settings, exposure times, and sky conditions. Report candidate counts, appearance-pair trail coverage, event-level matches, and elapsed time.
 
+### 7.5 Temporal backgrounds and simulated faint trails
+
+The follow-up uses the previous three exposures as a causal temporal-median background and compares it with single-exposure subtraction on the same frames. It also injects finite Gaussian-PSF trails into real RAW exposures with verified negative labels. The resulting recovery curves vary length and integrated S/N, with matched sham trials for coincident background lines. These tests supplement the real events and retain distinct limits on extrapolation. [[Temporal background and injection experiments|Meteor Detection Evaluation with Reviewed Labels]].
+
 ## 8. Conclusion
 
-In the bundled sequence, DoG–LSD and windowed Radon covered more of the short reference trail than the Hough baseline. The final connected-component detector matched all five annotated trails in the development sequences while selecting fewer frames. In the later same-night interval, it reduced the number of candidate frames from 66 to 4 and excluded the frame containing the only annotated meteor. Neither method matched that trail. The results support a reduction in review workload under the tested conditions and show why candidate decisions and trail localization need to be evaluated separately on independent acquisitions.
+In the bundled sequence, DoG–LSD and windowed Radon covered more of the short reference trail than the Hough baseline. The final connected-component detector matched all five annotated trails in the development sequences while selecting fewer frames. In the later same-night interval, it reduced the number of candidate frames from 66 to 4 and excluded the frame containing the only annotated meteor. Neither method matched that trail. The full visual labels identify how many negative exposures were eliminated and show that the later-interval savings involved a loss of recall. Full-field FRT recovered the missed trail in the follow-up at the cost of selecting every exposure in that interval. The results motivate reporting exposure recall, geometric matches, and review workload together.
 
 ## Appendix A. Elementary implementations
 
