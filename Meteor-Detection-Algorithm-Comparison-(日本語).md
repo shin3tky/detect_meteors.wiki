@@ -33,7 +33,7 @@ S_t=I_t-I_{t-1},\qquad D_t=|S_t|,\qquad
 F_t(x,y)=\mathbf 1[D_t(x,y)>\tau]\,\mathbf 1[(x,y)\in\mathrm{ROI}].
 $$
 
-絶対差分 $D_t$ はフレーム間の変動を強調する。対象が時刻 $t$ に1露光だけ写れば、同じ場所が $S_t$ では正、$S_{t+1}$ では負になる。絶対値を用いると両方が前景になる。背景と対象の信号を固定し、ゼロ平均で等分散 $\sigma_\epsilon^2$ の独立雑音を仮定した場合、差の分散は $2\sigma_\epsilon^2$ である。共分散がある場合には $\operatorname{Var}(S_t)=\operatorname{Var}(\epsilon_t)+\operatorname{Var}(\epsilon_{t-1})-2\operatorname{Cov}(\epsilon_t,\epsilon_{t-1})$ となる。
+絶対差分 $D_t$ はフレーム間の変動を強調する。対象が時刻 $t$ に1露光だけ写れば、同じ場所が $`S_t`$ では正、$`S_{t+1}`$ では負になる。絶対値を用いると両方が前景になる。背景と対象の信号を固定し、ゼロ平均で等分散 $\sigma_\epsilon^2$ の独立雑音を仮定した場合、差の分散は $2\sigma_\epsilon^2$ である。共分散がある場合には $\operatorname{Var}(S_t)=\operatorname{Var}(\epsilon_t)+\operatorname{Var}(\epsilon_{t-1})-2\operatorname{Cov}(\epsilon_t,\epsilon_{t-1})$ となる。
 
 代替案は、直前の $m$ 枚の各画素の中央値 $\widehat B_t(x,y)=\operatorname{median}_{1\le j\le m}I_{t-j}(x,y)$ を背景とする方法である。対象の混入が窓の半数未満なら、その画素で一過性の高値の影響を抑えやすい。星の移動や雲の明るさの変化があるため、窓長と位置合わせが推定誤差に影響する。空間メディアンは同一フレームの近傍に対する非線形フィルタで、点状外れ値とともに細い流星を削る場合がある。時間中央値による背景差分と空間メディアンの性能は今回の比較では未測定である。注釈作業で使った $I_t-\max(I_{t-1},I_{t+1})$ は前後関係の目視確認用であり、検出器は処理時点の2枚を入力とした。[OpenCV の画像フィルタ仕様][ocv-filter]。
 
@@ -46,7 +46,7 @@ R_{\mathrm{DoG}}=(G_{\sigma_1}-G_{\sigma_2})*D_t,\qquad
 \sigma_1=1\ \mathrm{px},\quad \sigma_2=3\ \mathrm{px}
 $$
 
-を用いた。直流成分は相殺され、高周波の応答は両ガウス核で減衰する。中間の周波数帯に応答し、軌跡の横幅がこの帯域と合えば、ゆっくり変化する背景との差を見やすくする。 $\sigma_2=k\sigma_1$ で $k$ が1に近いとき、熱方程式の関係 $\partial_\sigma G_\sigma=\sigma\nabla^2G_\sigma$ より、$G_\sigma-G_{k\sigma}\simeq -(k-1)\sigma^2\nabla^2G_\sigma$ となる。今回の $k=3$ は帯域フィルタとして選んだ実験値である。[Lowe (2004)][lowe]。
+を用いた。直流成分は相殺され、高周波の応答は両ガウス核で減衰する。中間の周波数帯に応答し、軌跡の横幅がこの帯域と合えば、ゆっくり変化する背景との差を見やすくする。 $\sigma_2=k\sigma_1$ で $k$ が1に近いとき、熱方程式の関係 $\partial_\sigma G_\sigma=\sigma\nabla^2G_\sigma$ より、$`G_\sigma-G_{k\sigma}\simeq -(k-1)\sigma^2\nabla^2G_\sigma`$ となる。今回の $k=3$ は帯域フィルタとして選んだ実験値である。[Lowe (2004)][lowe]。
 
 ### 2.3 形態学的オープニングと白トップハット
 
