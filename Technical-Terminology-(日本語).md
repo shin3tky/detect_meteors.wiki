@@ -16,7 +16,7 @@
 | 二値マスク | binary mask | 背景を0、前景を255とする `uint8` 配列。 |
 | 関心領域（ROI） | region of interest (ROI) | 検出対象に含める領域。マスクまたは多角形で表す。 |
 | 構造要素 | structuring element | モルフォロジー演算を規定する集合。標準のオープニングでは3×3正方形。 |
-| 収縮／膨張 | erosion / dilation | それぞれ $\ominus$、$\oplus$ で表すモルフォロジー演算。 |
+| 収縮／膨張 | erosion / dilation | それぞれ $\ominus$、$`\oplus`$ で表すモルフォロジー演算。 |
 | オープニング | morphological opening | 同じ構造要素による収縮と膨張を、この順に適用する演算。 |
 | 確率的ハフ変換 | probabilistic Hough transform | 処理後の二値マスクに `HoughLinesP` を直接適用し、線分を抽出する処理。 |
 | ハフ線分スコア | Hough segment-length score | ROI 内の全検出線分長の総和 $S$。単位は px。重なる線分も重複加算され、確率・画素値の強度・単一光跡の長さを表さない。 |
@@ -39,8 +39,8 @@
 | 候補判定 | candidate decision | 閾値に基づく画像ペアの採否判定。流星の同定とは区別する。 |
 | 流星の見逃し／偽陰性 | missed meteor / false negative | 正例としてラベルを付けた流星を検出できないこと。フレーム単位の採用だけでは物体単位の検出を確認できない。 |
 | 偽陽性 | false positive | 評価単位を定めたうえで、正解が陰性の対象を陽性と判定すること。追加候補を一律に偽陽性とは扱わない。 |
-| 適合率／再現率 | precision / recall | それぞれ $TP/(TP+FP)$、$TP/(TP+FN)$。正解ラベルと、フレーム単位・物体単位などの評価単位を要する。 |
-| 偽陽性率 | false-positive rate | $FP/(FP+TN)$。陰性ラベルを要し、$1-\mathrm{precision}$ とは異なる。 |
+| 適合率／再現率 | precision / recall | それぞれ $TP/(TP+FP)$、$`TP/(TP+FN)`$。正解ラベルと、フレーム単位・物体単位などの評価単位を要する。 |
+| 偽陽性率 | false-positive rate | $FP/(FP+TN)$。陰性ラベルを要し、$`1-\mathrm{precision}`$ とは異なる。 |
 | 計測／判定閾値 | measurement / decision threshold | 計測は前処理・ハフ変換設定に依存する。面積・アスペクト比・スコアの判定閾値だけなら、同じ計測値で再評価できる。 |
 | 起動時パラメータ推定 | startup parameter estimation | `--auto-params` による、画像標本またはメタデータを使った初期設定の経験的推定。目的関数の最適化は行わない。 |
 | 計算予算付きパラメータ探索 | budget-constrained parameter search | `--tune-params` による、探索範囲と実行回数を制限した有限探索。大域的最適性は保証しない。 |

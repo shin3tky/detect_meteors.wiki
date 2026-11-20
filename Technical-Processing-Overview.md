@@ -96,8 +96,7 @@ without unsigned-subtraction wraparound. A stationary star with unchanged intens
 
 ```math
 M(x,y)=\begin{cases}
-255 & D(x,y)>\tau \\
-0 & \text{otherwise.}
+255 & D(x,y)>\tau \\ 0 & \text{otherwise.}
 \end{cases}
 ```
 

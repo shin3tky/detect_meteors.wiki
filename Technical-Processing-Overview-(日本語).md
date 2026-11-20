@@ -98,8 +98,7 @@ $$
 
 ```math
 M(x,y)=\begin{cases}
-255 & D(x,y)>\tau \\
-0 & \text{それ以外}
+255 & D(x,y)>\tau \\ 0 & \text{それ以外}
 \end{cases}
 ```
 
@@ -131,7 +130,7 @@ $$
 
 ### 3.6 輪郭解析と形状に基づく候補判定
 
-`findContours(mask, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE)` で外部輪郭を抽出します。`contourArea` は多角形の面積で、前景画素数とは異なります。$A>A_{min}$ の輪郭に対し、`minAreaRect` で最小面積外接矩形の辺長を求めます。辺長がゼロの退化矩形は除外し、それ以外は
+`findContours(mask, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE)` で外部輪郭を抽出します。`contourArea` は多角形の面積で、前景画素数とは異なります。$`A>A_{min}`$ の輪郭に対し、`minAreaRect` で最小面積外接矩形の辺長を求めます。辺長がゼロの退化矩形は除外し、それ以外は
 
 $$
 R=\frac{\max(w,h)}{\max(\min(w,h),1)}
