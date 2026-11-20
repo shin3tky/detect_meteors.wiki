@@ -42,6 +42,10 @@ The technical pages describe source tag `1.6.13`, released on November 16, 2026.
   - [[フックアーキテクチャ|Technical Processing Overview Hook System Architecture (日本語)]] — データ契約、呼び出し順、戻り値の検証
   - [[見逃し解析とパラメータ調整|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning (日本語)]] — 元の判定の再現、範囲を決めた探索、系列比較、形式の版番号付きセッション設定の保存
 
+## 開発実験の技術報告
+
+- [[連続する星景写真から流星を検出するための前処理と検出アルゴリズムの比較|Meteor Detection Algorithm Comparison (日本語)]] — 2.0.1開発実験の数理、OpenCV実装例、RAW比較図、統計評価
+
 ## Meteor Showers Calendar
 
 - [[Meteor Showers Calendar|Meteor Showers Calendar]]
