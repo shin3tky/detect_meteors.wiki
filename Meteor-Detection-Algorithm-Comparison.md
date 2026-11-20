@@ -51,12 +51,12 @@ where $\Omega$ is the region of interest. Signed subtraction is performed in a s
 
 A source present only in exposure $t$ contributes positively to $S_t$ and negatively to $S_{t+1}$. Both contributions become positive in $D$. A detector that uses only $D$ can therefore flag the exposure after the event as well. Conversely, an evolving background can generate both polarities without a new luminous source. For example, if a stellar image moves by a small displacement $\boldsymbol\delta$, then $B(\mathbf x-\boldsymbol\delta)-B(\mathbf x)\simeq-\boldsymbol\delta^{\mathsf T}\nabla B(\mathbf x)$. Cloud boundaries and foreground edges can likewise produce structured residuals.
 
-Conditioned on a fixed scene and independent equal-variance readout noise in successive frames, the noise variance in $S_t$ is $2\sigma_\epsilon^2$. The shared exposure also induces dependence between adjacent residuals. In the same simplified noise model, $\operatorname{Cov}(\epsilon_t-\epsilon_{t-1},\epsilon_{t+1}-\epsilon_t)=-\sigma_\epsilon^2$. This calculation concerns the signed noise before subsequent processing. It illustrates why adjacent image pairs cannot generally be treated as independent replicates.
+Conditioned on a fixed scene and independent equal-variance readout noise in successive frames, the noise variance in $S_t$ is $2\sigma_\epsilon^2$. The shared exposure also induces dependence between adjacent residuals. In the same simplified noise model, $\mathrm{Cov}(\epsilon_t-\epsilon_{t-1},\epsilon_{t+1}-\epsilon_t)=-\sigma_\epsilon^2$. This calculation concerns the signed noise before subsequent processing. It illustrates why adjacent image pairs cannot generally be treated as independent replicates.
 
 A temporal median instead estimates a background from the preceding $m$ exposures,
 
 ```math
-\widehat B_t(\mathbf x)=\operatorname{median}_{1\le j\le m} I_{t-j}(\mathbf x).
+\widehat B_t(\mathbf x)=\mathrm{median}_{1\le j\le m}\,I_{t-j}(\mathbf x).
 ```
 
 At a fixed pixel, fewer than half of the samples can be replaced by arbitrarily large values without forcing the median arbitrarily high. A short-lived meteor can thus leave the estimate largely unaffected. The same longer window makes the estimate slower to follow changing cloud illumination and turns stellar motion or registration error into a structured residual. A spatial median operates on a neighborhood within one exposure. It suppresses impulse-like outliers but can also erase a thin trail occupying a minority of each neighborhood. Neither median-based alternative was benchmarked here. The two-sided image $I_t-\max(I_{t-1},I_{t+1})$ was used for visual annotation. The measured detectors used two adjacent exposures as input. [OpenCV image-filtering reference][ocv-filter].
@@ -95,7 +95,7 @@ D\circ K=(D\ominus K)\oplus K.
 
 The white top-hat response is $R_{\mathrm{TH}}=D-(D\circ K)$. With the $9\times9$ elliptical element used here, a wide smooth structure can survive the opening, whereas a narrow bright ridge tends to appear in the subtraction. This is a geometric criterion based on the extent of the structuring element. The response depends on width, local shape, and how ridges are attached to their surroundings. Bright points, cloud boundaries, and narrow foreground residuals can survive in the same response image as a meteor trail.
 
-The Hough baseline instead opens the binary foreground with a $3\times3$ square. This operation removes isolated foreground pixels and structures that cannot contain a translated copy of the square. A narrow diagonal or tapering meteor can therefore lose visible endpoint support even when its apparent length exceeds the later Hough length threshold. The two LSD variants instead receive the positive intensity response quantized as $`Q(R)=\lfloor255\,\operatorname{clip}(R,0,70)/70\rfloor`$. In the first bundled pair, the 99.9th percentiles of the DoG and top-hat responses were 27.6 and 66.0 DN. We rounded the larger value up to 70 DN and used it for both filters on all pairs. The fixed cap makes the response-to-code scale consistent across frames and maps all larger responses to the maximum code. Quantization maps responses within each code interval to the same value. [OpenCV morphological filtering reference][ocv-filter].
+The Hough baseline instead opens the binary foreground with a $3\times3$ square. This operation removes isolated foreground pixels and structures that cannot contain a translated copy of the square. A narrow diagonal or tapering meteor can therefore lose visible endpoint support even when its apparent length exceeds the later Hough length threshold. The two LSD variants instead receive the positive intensity response quantized as $`Q(R)=\lfloor255\,\mathrm{clip}(R,0,70)/70\rfloor`$. In the first bundled pair, the 99.9th percentiles of the DoG and top-hat responses were 27.6 and 66.0 DN. We rounded the larger value up to 70 DN and used it for both filters on all pairs. The fixed cap makes the response-to-code scale consistent across frames and maps all larger responses to the maximum code. Quantization maps responses within each code interval to the same value. [OpenCV morphological filtering reference][ocv-filter].
 
 ![Figure 1. Actual RAW crop, signed and absolute residuals, opened Hough input, DoG response, and white top-hat response for the bundled short meteor](https://raw.githubusercontent.com/wiki/shin3tky/detect_meteors/images/meteor-algorithm-comparison/bundled-preprocessing.png)
 
@@ -124,7 +124,7 @@ LSD uses local image orientation. If $\nabla Q$ is the gradient of its quantized
 In the original *a contrario* framework, an oriented rectangle with $n$ test pixels and $k$ aligned pixels can be assigned an expected number of false alarms of the form
 
 ```math
-\mathrm{NFA}=N_{\text{tests}}\Pr\{\operatorname{Bin}(n,p_0)\ge k\},
+\mathrm{NFA}=N_{\text{tests}}\Pr\{\mathrm{Bin}(n,p_0)\ge k\},
 ```
 
 where $p_0$ is the angular agreement probability under the null model. The binomial tail expresses how unusual the alignment is under independently and uniformly distributed directions. The null model is a device for validating straight support. In astronomical images with correlated noise and structured foregrounds, its NFA does not represent the probability that a segment is a meteor. The measured prototype used OpenCV's `LSD_REFINE_STD`. The advanced refinement mode that reports NFA was outside this comparison. [Grompone von Gioi et al. (2012)][lsd], [OpenCV feature-detection reference][ocv-hough].
@@ -132,8 +132,8 @@ where $p_0$ is the angular agreement probability under the null model. The binom
 The post-detection measure uses the **original absolute residual**. Along a putative axis, a three-pixel central band $\mathcal C$ follows the segment, and two bands $\mathcal B$ sample the local background at perpendicular offsets of 6–8 px. The score is
 
 ```math
-C=\operatorname{median}_{\mathbf x\in\mathcal C}D_t(\mathbf x)
--\operatorname{median}_{\mathbf x\in\mathcal B}D_t(\mathbf x).
+C=\mathrm{median}_{\mathbf x\in\mathcal C}\,D_t(\mathbf x)
+-\mathrm{median}_{\mathbf x\in\mathcal B}\,D_t(\mathbf x).
 ```
 
 Taking medians reduces the effect of a small number of very bright samples. The two sides help compare the axis with its immediate environment. A displaced edge estimate, contamination of the side bands, or a genuine signal confined to a short part of the segment can lower $C$. A segment was accepted when its length was at least 15 px, its samples stayed inside the ROI, and $C\ge15$ DN. Subpixel endpoints were retained for scoring. The DoG and top-hat variants shared these acceptance rules, so their measured differences can be traced to the input response and the line segments it produced.
@@ -161,7 +161,7 @@ Let $\mathbf p_1,\ldots,\mathbf p_N$ be the pixel centers in a component and $\b
 
 ```math
 \frac1N\sum_i\|(I-\mathbf u\mathbf u^{\mathsf T})(\mathbf p_i-\bar{\mathbf p})\|^2
-=\operatorname{tr}(\Sigma)-\mathbf u^{\mathsf T}\Sigma\mathbf u.
+=\mathrm{tr}(\Sigma)-\mathbf u^{\mathsf T}\Sigma\mathbf u.
 ```
 
 The minimizer is the eigenvector associated with the largest eigenvalue of $\Sigma$. The implementation obtains the line with `cv2.fitLine` and `DIST_L2`. It projects the component onto the fitted direction and its normal to obtain spans $L$ and $W$, computes $r=L/\max(W,1)$, and measures the transverse contrast over supported locations. The ordinary decision requires $L\ge15$ px, $r\ge3$, and $C\ge15$ DN. A far-off-axis group of pixels can increase $W$ or rotate the fit. This is the main reason to consider a robust line refit rather than changing the meaning of the component shape criteria. [OpenCV structural analysis reference][ocv-shape].
@@ -181,7 +181,7 @@ For large $N$ this is approximately $1-(1-w^2)^T$, where $w=m/N$. The expression
 The prototype applies RANSAC to a limited number of rejected components. Area alone favors widespread foreground changes. The final priority combines area $A$, ordinary-fit contrast $C$, and ordinary-fit aspect ratio $r$,
 
 ```math
-q=\log(1+A/24)\,\operatorname{clip}(C/15,0,1)\,\min(r/3,1).
+q=\log(1+A/24)\,\mathrm{clip}(C/15,0,1)\,\min(r/3,1).
 ```
 
 The logarithm compresses the range of area values, and the other factors saturate at the respective ordinary thresholds. An undefined contrast receives zero contrast weight. The 64 highest-priority eligible components are considered. This budget makes ranking a source of misses before any RANSAC hypothesis is generated.
