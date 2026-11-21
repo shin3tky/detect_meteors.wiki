@@ -2,7 +2,7 @@
 
 ## Install 2.1.1
 
-📺 Detect Meteors 2.1.1 was released on November 21, 2026 (World Television Day). Use uv with Python 3.12, 3.13, or 3.14. [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [Release notes](https://github.com/shin3tky/detect_meteors/blob/main/docs/RELEASE_NOTES_2.1.md#version-211)
+📺 Detect Meteors 2.1.1 was released on November 21, 2026 (World Television Day). Use uv with Python 3.12, 3.13, or 3.14. [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [Release notes](https://github.com/shin3tky/detect_meteors/blob/main/docs/RELEASE_NOTES_2.1.md#version-211) · [Changelog](https://github.com/shin3tky/detect_meteors/blob/main/docs/CHANGELOG.md#v211)
 
 Before installing downloaded files, save both distributions and `SHA256SUMS` in the same directory. Verify them with `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Linux. On Windows PowerShell, run `Get-FileHash -Algorithm SHA256` for each distribution and compare its hash with the corresponding entry. [Download SHA256SUMS](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/SHA256SUMS)
 
@@ -61,7 +61,7 @@ The technical pages below describe the implementation at source tag `1.6.13`. [G
 
 ## 2.1.1 のインストール
 
-📺 Detect Meteors 2.1.1 は2026年11月21日（世界テレビ・デー）に正式公開しました。uv と Python 3.12、3.13、3.14 のいずれかを使います。 [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [リリースノート](https://github.com/shin3tky/detect_meteors/blob/main/docs/RELEASE_NOTES_2.1_ja.md#version-211)
+📺 Detect Meteors 2.1.1 は2026年11月21日（世界テレビ・デー）に正式公開しました。uv と Python 3.12、3.13、3.14 のいずれかを使います。 [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [リリースノート](https://github.com/shin3tky/detect_meteors/blob/main/docs/RELEASE_NOTES_2.1_ja.md#version-211) · [変更履歴](https://github.com/shin3tky/detect_meteors/blob/main/docs/CHANGELOG_ja.md#v211)
 
 配布物をダウンロードした場合は、インストール前に両配布物と `SHA256SUMS` を同じフォルダに置きます。macOS では `shasum -a 256 -c SHA256SUMS`、Linux では `sha256sum -c SHA256SUMS` で検証できます。Windows PowerShell では配布物ごとに `Get-FileHash -Algorithm SHA256` を実行し、対応するファイルの記載値と照合します。 [SHA256SUMS をダウンロード](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/SHA256SUMS)
 
