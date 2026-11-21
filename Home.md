@@ -28,7 +28,7 @@ The version command should report `2.1.1`.
 
 ### Switch detection configurations
 
-From the checkout or extracted source distribution, put the aircraft sample in `rawfiles/2024GEMINI_AIRCRAFT/`. Start with the conventional setting, then change the file passed to `--config`. Relative paths in the YAML files are resolved from the working directory. [Get the sample RAW files](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/INSTALL.md#sample-raw-images)
+From the checkout or extracted source distribution, put the aircraft sample in `rawfiles/2024GEMINI_AIRCRAFT/`. Start with the conventional setting, then change the file passed to `--config`. Relative paths in the YAML files are resolved from the working directory. [Get the sample RAW files](https://github.com/shin3tky/detect_meteors/blob/main/docs/INSTALL.md#sample-raw-images)
 
 ```bash
 uv run detect-meteors --config config_examples/hough_legacy_sample.yaml --debug-image
@@ -87,7 +87,7 @@ The technical pages below describe the implementation at source tag `1.6.13`. [G
 
 ### 検出設定の切り替え
 
-チェックアウトまたは展開したソースのルートに、航空機サンプルを `rawfiles/2024GEMINI_AIRCRAFT/` として配置します。まず従来設定で実行し、試したい処理に応じて `--config` に渡すファイルを替えます。YAML 内の相対パスはコマンドを実行したディレクトリが基準です。 [サンプルRAWの取得手順](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/INSTALL_ja.md#サンプル-raw-画像)
+チェックアウトまたは展開したソースのルートに、航空機サンプルを `rawfiles/2024GEMINI_AIRCRAFT/` として配置します。まず従来設定で実行し、試したい処理に応じて `--config` に渡すファイルを替えます。YAML 内の相対パスはコマンドを実行したディレクトリが基準です。 [サンプルRAWの取得手順](https://github.com/shin3tky/detect_meteors/blob/main/docs/INSTALL_ja.md#サンプル-raw-画像)
 
 ```bash
 uv run detect-meteors --config config_examples/hough_legacy_sample.yaml --debug-image
