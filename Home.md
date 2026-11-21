@@ -1,15 +1,53 @@
 # Detect Meteors Wiki
 
+## Install 2.1.1
+
+📺 Detect Meteors 2.1.1 was released on November 21, 2026 (World Television Day). Use uv with Python 3.12, 3.13, or 3.14. [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [Release notes](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/RELEASE_NOTES_2.1.md#version-211)
+
+Before installing downloaded files, save both distributions and `SHA256SUMS` in the same directory. Verify them with `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Linux. On Windows PowerShell, run `Get-FileHash -Algorithm SHA256` for each distribution and compare its hash with the corresponding entry. [Download SHA256SUMS](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/SHA256SUMS)
+
+- **Source checkout.** Check out the release tag and install from the lockfile.
+
+  ```bash
+  git clone --branch 2.1.1 --single-branch https://github.com/shin3tky/detect_meteors.git
+  cd detect_meteors
+  uv sync --locked
+  uv run detect-meteors --version
+  ```
+
+- **Source distribution.** Extract `detect_meteors-2.1.1.tar.gz`, then run the last two commands above from the directory containing `pyproject.toml`. The source distribution and the checkout both include the configuration examples. [Download the source distribution](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/detect_meteors-2.1.1.tar.gz)
+- **Wheel.** In a directory outside a project checkout, create a virtual environment and install the wheel. [Download the wheel](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/detect_meteors-2.1.1-py3-none-any.whl)
+
+  ```bash
+  uv venv --python 3.14
+  uv pip install ./detect_meteors-2.1.1-py3-none-any.whl
+  uv run detect-meteors --version
+  ```
+
+The version command should report `2.1.1`.
+
+### Switch detection configurations
+
+From the checkout or extracted source distribution, put the aircraft sample in `rawfiles/2024GEMINI_AIRCRAFT/`. Start with the conventional setting, then change the file passed to `--config`. Relative paths in the YAML files are resolved from the working directory. [Get the sample RAW files](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/INSTALL.md#sample-raw-images)
+
+```bash
+uv run detect-meteors --config config_examples/hough_legacy_sample.yaml --debug-image
+```
+
+| Workflow | File in `config_examples/` |
+| --- | --- |
+| Conventional absolute-difference Hough (default) | [hough_legacy_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_legacy_sample.yaml) |
+| Align the previous frame to stars in the ROI, then run absolute-difference Hough | [hough_registered_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_registered_sample.yaml) |
+| Run Hough on positive differences without alignment | [hough_positive_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_positive_sample.yaml) |
+| Run experimental FRT retry on pairs rejected by unaligned positive-difference Hough | [hough_frt_retry_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_frt_retry_sample.yaml) |
+
+Select `hough_legacy_sample.yaml` again to return to conventional detection. The examples share the input, ROI, and Hough thresholds. Each writes candidates, debug images, and progress to its own paths. For your own RAW sequence, copy an example and update `target_folder` and `roi_polygon`. [Configuration and migration details](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/RELEASE_NOTES_2.1.md#switching-configurations-and-upgrading)
+
+Stellar registration adds preprocessing time. FRT retry adds run time and memory use per worker. The 2025LEO comparison produced more false positives with FRT retry. [Registration workflow (Japanese)](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/star_registration_workflow_ja.md) · [FRT results and cost (Japanese)](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/frt_retry_workflow_ja.md)
+
 ## Technical Documentation — v1.6.13
 
-The technical pages describe source tag `1.6.13`, released on November 16, 2026. This release automates distribution builds and post-publication verification and updates NumPy to 2.5.5. Ruff, ty, and coverage were also updated.
-
-**Install v1.6.13** with uv and Python 3.12 or 3.13.
-
-- **Source checkout.** Clone tag `1.6.13` and run `uv sync --locked` from the checkout. Confirm the installed version with `uv run detect-meteors --version`.
-- **Wheel or source distribution.** Download the files from GitHub Release and [verify them against SHA256SUMS](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/INSTALL.md#verify-release-downloads). For the wheel, create an environment with `uv venv --python 3.12` and install it with `uv pip install ./detect_meteors-1.6.13-py3-none-any.whl`. For the source distribution, extract it and run `uv sync --locked` from the extracted directory.
-
-[GitHub Release](https://github.com/shin3tky/detect_meteors/releases/tag/1.6.13) · [SHA256SUMS](https://github.com/shin3tky/detect_meteors/releases/download/1.6.13/SHA256SUMS) · [Installation guide](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/INSTALL.md) · [Upgrade guide](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/INSTALL.md#upgrading-from-1612) · [Release notes](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/RELEASE_NOTES_1.6.md#version-1613)
+The technical pages below describe the implementation at source tag `1.6.13`. [GitHub Release 1.6.13](https://github.com/shin3tky/detect_meteors/releases/tag/1.6.13)
 
 - [[Technical Terminology and Notation|Technical Terminology]] — Shared definitions, units, and evaluation conventions
 - [[System Architecture and Design Principles|System Architecture & Philosophy]]
@@ -21,16 +59,54 @@ The technical pages describe source tag `1.6.13`, released on November 16, 2026.
   - [[Hook System Architecture|Technical Processing Overview Hook System Architecture]] — Data contracts, callback order, and return-value validation
   - [[Missed-Meteor Analysis and Parameter Tuning|Technical Processing Overview Missed-Meteor Analysis and Parameter Tuning]] — Decision replay, bounded search, sequence comparison, and versioned session export
 
+## 2.1.1 のインストール
+
+📺 Detect Meteors 2.1.1 は2026年11月21日（世界テレビ・デー）に正式公開しました。uv と Python 3.12、3.13、3.14 のいずれかを使います。 [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [リリースノート](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/RELEASE_NOTES_2.1_ja.md#version-211)
+
+配布物をダウンロードした場合は、インストール前に両配布物と `SHA256SUMS` を同じフォルダに置きます。macOS では `shasum -a 256 -c SHA256SUMS`、Linux では `sha256sum -c SHA256SUMS` で検証できます。Windows PowerShell では配布物ごとに `Get-FileHash -Algorithm SHA256` を実行し、対応するファイルの記載値と照合します。 [SHA256SUMS をダウンロード](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/SHA256SUMS)
+
+- **Git で取得する場合。** タグをクローンし、ロックファイルに従ってインストールします。
+
+  ```bash
+  git clone --branch 2.1.1 --single-branch https://github.com/shin3tky/detect_meteors.git
+  cd detect_meteors
+  uv sync --locked
+  uv run detect-meteors --version
+  ```
+
+- **ソース配布物を使う場合。** `detect_meteors-2.1.1.tar.gz` を展開し、`pyproject.toml` があるディレクトリで上記の最後の2コマンドを実行します。設定例はGitのチェックアウトとソース配布物の両方に含まれます。 [ソース配布物をダウンロード](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/detect_meteors-2.1.1.tar.gz)
+- **wheel を使う場合。** プロジェクトのチェックアウト外に仮想環境を作り、wheel をインストールします。 [wheel をダウンロード](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/detect_meteors-2.1.1-py3-none-any.whl)
+
+  ```bash
+  uv venv --python 3.14
+  uv pip install ./detect_meteors-2.1.1-py3-none-any.whl
+  uv run detect-meteors --version
+  ```
+
+版番号の表示が `2.1.1` であることを確認してください。
+
+### 検出設定の切り替え
+
+チェックアウトまたは展開したソースのルートに、航空機サンプルを `rawfiles/2024GEMINI_AIRCRAFT/` として配置します。まず従来設定で実行し、試したい処理に応じて `--config` に渡すファイルを替えます。YAML 内の相対パスはコマンドを実行したディレクトリが基準です。 [サンプルRAWの取得手順](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/INSTALL_ja.md#サンプル-raw-画像)
+
+```bash
+uv run detect-meteors --config config_examples/hough_legacy_sample.yaml --debug-image
+```
+
+| 処理 | `config_examples/` 内の設定ファイル |
+| --- | --- |
+| 従来の絶対差分ハフ（既定） | [hough_legacy_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_legacy_sample.yaml) |
+| ROI内の恒星に合わせて直前画像を回転・平行移動し、絶対差分ハフで検出 | [hough_registered_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_registered_sample.yaml) |
+| 位置合わせなしで、現在画像が明るくなった正の差分だけをハフ検出に使用 | [hough_positive_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_positive_sample.yaml) |
+| 位置合わせなしの正の差分ハフで棄却したペアをFRTで再検査（実験用） | [hough_frt_retry_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_frt_retry_sample.yaml) |
+
+従来の検出に戻すには `hough_legacy_sample.yaml` を指定します。4つの設定例は入力、ROI、ハフ閾値が共通で、候補・デバッグ画像・進捗ファイルは設定ごとに別の場所に保存されます。手元のRAW画像を使う場合は、設定例をコピーして `target_folder` と `roi_polygon` を撮影系列に合わせて変更してください。 [設定の切り替えと移行の詳細](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/RELEASE_NOTES_2.1_ja.md#設定の切り替えと移行)
+
+恒星位置合わせを追加すると処理時間が増え、FRT再検査では処理時間とワーカーあたりのメモリ使用量が増えます。2025LEOの比較ではFRT再検査によって偽陽性も増えました。 [位置合わせの仕組みと使い方](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/star_registration_workflow_ja.md) · [FRTの検証結果と処理負荷](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/frt_retry_workflow_ja.md)
+
 ## 日本語技術文書 — v1.6.13
 
-以下のページでは、2026年11月16日公開のソースタグ `1.6.13` の実装を説明します。この版では配布物のビルドと公開後の検証を自動化し、NumPy を 2.5.5 に更新しました。開発用の Ruff、ty、coverage も更新しました。
-
-**v1.6.13 のインストール**には uv と Python 3.12 または 3.13 を使います。
-
-- **Git で取得する場合。** タグ `1.6.13` をクローンし、そのディレクトリで `uv sync --locked` を実行します。`uv run detect-meteors --version` でインストールした版を確認できます。
-- **wheel またはソース配布物を使う場合。** GitHub Release から取得し、[SHA256SUMS で検証](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/INSTALL_ja.md#verify-release-downloads)します。wheel は `uv venv --python 3.12` で環境を作り、`uv pip install ./detect_meteors-1.6.13-py3-none-any.whl` でインストールします。ソース配布物は展開先で `uv sync --locked` を実行します。
-
-[GitHub Release](https://github.com/shin3tky/detect_meteors/releases/tag/1.6.13) · [SHA256SUMS](https://github.com/shin3tky/detect_meteors/releases/download/1.6.13/SHA256SUMS) · [インストールガイド](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/INSTALL_ja.md) · [更新手順](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/INSTALL_ja.md#upgrading-from-1612) · [リリースノート](https://github.com/shin3tky/detect_meteors/blob/1.6.13/docs/RELEASE_NOTES_1.6_ja.md#version-1613)
+以下の技術ページはソースタグ `1.6.13` 時点の実装を説明しています。 [GitHub Release 1.6.13](https://github.com/shin3tky/detect_meteors/releases/tag/1.6.13)
 
 - [[技術用語・記号の統一規約|Technical Terminology (日本語)]] — 日英対応、単位、評価指標の定義
 - [[システムアーキテクチャと設計方針|System Architecture & Philosophy (日本語)]]
