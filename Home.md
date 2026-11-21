@@ -2,7 +2,7 @@
 
 ## Install 2.1.1
 
-📺 Detect Meteors 2.1.1 was released on November 21, 2026 (World Television Day). Use uv with Python 3.12, 3.13, or 3.14. [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [Release notes](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/RELEASE_NOTES_2.1.md#version-211)
+📺 Detect Meteors 2.1.1 was released on November 21, 2026 (World Television Day). Use uv with Python 3.12, 3.13, or 3.14. [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [Release notes](https://github.com/shin3tky/detect_meteors/blob/main/docs/RELEASE_NOTES_2.1.md#version-211)
 
 Before installing downloaded files, save both distributions and `SHA256SUMS` in the same directory. Verify them with `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Linux. On Windows PowerShell, run `Get-FileHash -Algorithm SHA256` for each distribution and compare its hash with the corresponding entry. [Download SHA256SUMS](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/SHA256SUMS)
 
@@ -41,9 +41,9 @@ uv run detect-meteors --config config_examples/hough_legacy_sample.yaml --debug-
 | Run Hough on positive differences without alignment | [hough_positive_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_positive_sample.yaml) |
 | Run experimental FRT retry on pairs rejected by unaligned positive-difference Hough | [hough_frt_retry_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_frt_retry_sample.yaml) |
 
-Select `hough_legacy_sample.yaml` again to return to conventional detection. The examples share the input, ROI, and Hough thresholds. Each writes candidates, debug images, and progress to its own paths. For your own RAW sequence, copy an example and update `target_folder` and `roi_polygon`. [Configuration and migration details](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/RELEASE_NOTES_2.1.md#switching-configurations-and-upgrading)
+Select `hough_legacy_sample.yaml` again to return to conventional detection. The examples share the input, ROI, and Hough thresholds. Each writes candidates, debug images, and progress to its own paths. For your own RAW sequence, copy an example and update `target_folder` and `roi_polygon`. [Configuration and migration details](https://github.com/shin3tky/detect_meteors/blob/main/docs/RELEASE_NOTES_2.1.md#switching-configurations-and-upgrading)
 
-Stellar registration adds preprocessing time. FRT retry adds run time and memory use per worker. The 2025LEO comparison produced more false positives with FRT retry. [Registration workflow (Japanese)](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/star_registration_workflow_ja.md) · [FRT results and cost (Japanese)](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/frt_retry_workflow_ja.md)
+Stellar registration adds preprocessing time. FRT retry adds run time and memory use per worker. The 2025LEO comparison produced more false positives with FRT retry. [Registration workflow (Japanese)](https://github.com/shin3tky/detect_meteors/blob/main/docs/star_registration_workflow_ja.md) · [FRT results and cost (Japanese)](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/frt_retry_workflow_ja.md)
 
 ## Technical Documentation — v1.6.13
 
@@ -61,7 +61,7 @@ The technical pages below describe the implementation at source tag `1.6.13`. [G
 
 ## 2.1.1 のインストール
 
-📺 Detect Meteors 2.1.1 は2026年11月21日（世界テレビ・デー）に正式公開しました。uv と Python 3.12、3.13、3.14 のいずれかを使います。 [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [リリースノート](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/RELEASE_NOTES_2.1_ja.md#version-211)
+📺 Detect Meteors 2.1.1 は2026年11月21日（世界テレビ・デー）に正式公開しました。uv と Python 3.12、3.13、3.14 のいずれかを使います。 [GitHub Release 2.1.1](https://github.com/shin3tky/detect_meteors/releases/tag/2.1.1) · [リリースノート](https://github.com/shin3tky/detect_meteors/blob/main/docs/RELEASE_NOTES_2.1_ja.md#version-211)
 
 配布物をダウンロードした場合は、インストール前に両配布物と `SHA256SUMS` を同じフォルダに置きます。macOS では `shasum -a 256 -c SHA256SUMS`、Linux では `sha256sum -c SHA256SUMS` で検証できます。Windows PowerShell では配布物ごとに `Get-FileHash -Algorithm SHA256` を実行し、対応するファイルの記載値と照合します。 [SHA256SUMS をダウンロード](https://github.com/shin3tky/detect_meteors/releases/download/2.1.1/SHA256SUMS)
 
@@ -100,9 +100,9 @@ uv run detect-meteors --config config_examples/hough_legacy_sample.yaml --debug-
 | 位置合わせなしで、現在画像が明るくなった正の差分だけをハフ検出に使用 | [hough_positive_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_positive_sample.yaml) |
 | 位置合わせなしの正の差分ハフで棄却したペアをFRTで再検査（実験用） | [hough_frt_retry_sample.yaml](https://github.com/shin3tky/detect_meteors/blob/2.1.1/config_examples/hough_frt_retry_sample.yaml) |
 
-従来の検出に戻すには `hough_legacy_sample.yaml` を指定します。4つの設定例は入力、ROI、ハフ閾値が共通で、候補・デバッグ画像・進捗ファイルは設定ごとに別の場所に保存されます。手元のRAW画像を使う場合は、設定例をコピーして `target_folder` と `roi_polygon` を撮影系列に合わせて変更してください。 [設定の切り替えと移行の詳細](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/RELEASE_NOTES_2.1_ja.md#設定の切り替えと移行)
+従来の検出に戻すには `hough_legacy_sample.yaml` を指定します。4つの設定例は入力、ROI、ハフ閾値が共通で、候補・デバッグ画像・進捗ファイルは設定ごとに別の場所に保存されます。手元のRAW画像を使う場合は、設定例をコピーして `target_folder` と `roi_polygon` を撮影系列に合わせて変更してください。 [設定の切り替えと移行の詳細](https://github.com/shin3tky/detect_meteors/blob/main/docs/RELEASE_NOTES_2.1_ja.md#設定の切り替えと移行)
 
-恒星位置合わせを追加すると処理時間が増え、FRT再検査では処理時間とワーカーあたりのメモリ使用量が増えます。2025LEOの比較ではFRT再検査によって偽陽性も増えました。 [位置合わせの仕組みと使い方](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/star_registration_workflow_ja.md) · [FRTの検証結果と処理負荷](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/frt_retry_workflow_ja.md)
+恒星位置合わせを追加すると処理時間が増え、FRT再検査では処理時間とワーカーあたりのメモリ使用量が増えます。2025LEOの比較ではFRT再検査によって偽陽性も増えました。 [位置合わせの仕組みと使い方](https://github.com/shin3tky/detect_meteors/blob/main/docs/star_registration_workflow_ja.md) · [FRTの検証結果と処理負荷](https://github.com/shin3tky/detect_meteors/blob/2.1.1/docs/frt_retry_workflow_ja.md)
 
 ## 日本語技術文書 — v1.6.13
 
