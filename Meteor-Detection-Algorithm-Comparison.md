@@ -215,11 +215,11 @@ A dense Hough accumulator scans $F$ foreground points at $K$ trial angles, with 
 
 | Sequence | RAW frames | Adjacent pairs | Reference annotations |
 | --- | --- | ---: | --- |
-| A. Bundled 2024GEMINI_AIRCRAFT | `_C140335.ORF`–`_C140346.ORF` | 11 | Two owner-confirmed meteors. Every frame also contains an aircraft trail. |
-| B. 2021GEMINI | `_C150295.ORF`–`_C150330.ORF` | 35 | Three visually annotated meteors, including a faint trail and a faint short trail. |
-| C. Later 2024GEMINI interval | `_C140452.ORF`–`_C140527.ORF` | 75 | One visually annotated faint, short meteor. Its annotated length is 99.8 px and its absolute-difference profile contrast is 5 DN. |
+| A. [2024GEMINI_AIRCRAFT](https://github.com/shin3tky/detect_meteors_assets/tree/4825b9256adc68452f9ce1efa47548742e921bff/rawfiles/2024GEMINI_AIRCRAFT) | `_C140335.ORF`–`_C140346.ORF` | 11 | Two owner-confirmed meteors. Every frame also contains an aircraft trail. |
+| B. [2021GEMINI](https://github.com/shin3tky/detect_meteors_assets/tree/4825b9256adc68452f9ce1efa47548742e921bff/rawfiles/2021GEMINI) | `_C150295.ORF`–`_C150330.ORF` | 35 | Three visually annotated meteors, including a faint trail and a faint short trail. |
+| C. [Later 2024GEMINI interval](https://github.com/shin3tky/detect_meteors_assets/tree/4825b9256adc68452f9ce1efa47548742e921bff/rawfiles/2024GEMINI) | `_C140452.ORF`–`_C140527.ORF` | 75 | One visually annotated faint, short meteor. Its annotated length is 99.8 px and its absolute-difference profile contrast is 5 DN. |
 
-Sequence A is distributed with the main repository. Reproduction of B and C requires the original RAW collections. No frames overlap across sequences. C starts after a 23 s gap within the original 2024 acquisition and shares A’s observing night and framing. It was evaluated after the region settings had been selected on A and B. The Hough baseline used the settings from `config_examples/aircraft_trail_sample.yaml`, which had been estimated on A. Accordingly, the comparison on A describes performance on a development sequence for both methods.
+The three RAW sequences are available through Git LFS in `detect_meteors_assets`. In the original experiment, sequence A was called the bundled sequence. No frames overlap across sequences. C starts after a 23 s gap within the original 2024 acquisition and shares A’s observing night and framing. It was evaluated after the region settings had been selected on A and B. The Hough baseline used the settings from `config_examples/aircraft_trail_sample.yaml`, which had been estimated on A. Accordingly, the comparison on A describes performance on a development sequence for both methods.
 
 We set the reference centerlines and corridor widths by visual inspection before the corresponding detector comparisons. A disappearance residual in the frame following a meteor was attributed to the same event. The original comparisons used axis annotations for B and C. The subsequent exposure-level review established meteor presence or absence for every RAW exposure, including confirmation of the faint trail in `_C140521.ORF`. See Section 6.4 for the updated evaluation.
 
@@ -610,12 +610,12 @@ def all_refits(current, previous):
 
 ### A.5 Running the examples on the bundled RAW pair
 
-Run this block from the main repository root after executing A.1–A.4. It loads the bundled short-meteor pair and uses the same crop as Figure 1. In the test environment, Hough flagged the crop, DoG and white top-hat each yielded one accepted LSD segment, Radon returned a segment, and the elementary refit yielded one accepted support interval. Cropping changes the image boundary and the structures available to the detector. Figures 1–2 and the benchmark tables use the full-frame experimental pipeline and its logs.
+[Clone `detect_meteors_assets` alongside the main repository and fetch sequence A](https://github.com/shin3tky/detect_meteors/blob/4c61810064956e5d5de3d55a7862640b436cdc99/docs/INSTALL.md#sample-raw-images). Run this block from the main repository root after executing A.1–A.4. It loads the short-meteor pair from sequence A and uses the same crop as Figure 1. In the test environment, Hough flagged the crop, DoG and white top-hat each yielded one accepted LSD segment, Radon returned a segment, and the elementary refit yielded one accepted support interval. Cropping changes the image boundary and the structures available to the detector. Figures 1–2 and the benchmark tables use the full-frame experimental pipeline and its logs.
 
 ```python
 from meteor_core.image_io import load_and_bin_raw_fast
 
-raw_dir = "rawfiles/2024GEMINI_AIRCRAFT"
+raw_dir = "../detect_meteors_assets/rawfiles/2024GEMINI_AIRCRAFT"
 crop = np.s_[160:280, 1510:1610]
 previous = load_and_bin_raw_fast(f"{raw_dir}/_C140343.ORF")[crop]
 current = load_and_bin_raw_fast(f"{raw_dir}/_C140344.ORF")[crop]
@@ -630,7 +630,7 @@ print("Accepted refit spans", len(all_refits(current, previous)))
 
 ## Appendix B. Reproduction of the comparisons and figures
 
-The experiment record is stored in the main repository at commit `817c831` on `feature/2_0_1`. It provides the RAW ranges and hashes, the exact plugin settings, and the command-line procedure. The detector modules and annotations are in `experiments/region_comparison`. Reproducing B and C requires the original local RAW sequences.
+The experiment record is stored in the main repository at commit `817c831` on `feature/2_0_1`. It provides the RAW ranges and hashes, the exact plugin settings, and the command-line procedure. The detector modules and annotations are in `experiments/region_comparison`. To reproduce B and C, fetch the corresponding `2021GEMINI` and `2024GEMINI` sequences from `detect_meteors_assets`.
 
 ```bash
 git show 817c831:docs/detector_comparison_2.0.1_ja.md
@@ -642,7 +642,7 @@ Figures 1–3 can be regenerated from sequence A and the original pair reports w
 wiki_dir=../detect_meteors.wiki
 PYTHONPATH="$PWD:$PWD/experiments/region_comparison" .venv/bin/python \
   "$wiki_dir/scripts/render_meteor_algorithm_figures.py" \
-  rawfiles/2024GEMINI_AIRCRAFT experiments/region_comparison/meteor_labels.json \
+  ../detect_meteors_assets/rawfiles/2024GEMINI_AIRCRAFT experiments/region_comparison/meteor_labels.json \
   "$run_root/figures" \
   "$run_root/hough/pairs.jsonl" "$run_root/region/pairs.jsonl" \
   "$run_root/lsd_dog/pairs.jsonl" "$run_root/lsd_tophat/pairs.jsonl" \

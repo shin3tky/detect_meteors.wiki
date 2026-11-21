@@ -153,11 +153,11 @@ p_+=\frac{|\{\mathbf x\in P:\Delta_t(\mathbf x)>0\}|}{|P|}\ge0.75
 
 | 系列 | フレーム範囲 | ペア数 | 参照となる流星 |
 | --- | --- | ---: | --- |
-| A　2024GEMINI_AIRCRAFT | `_C140335.ORF`〜`_C140346.ORF` | 11 | 所有者確認の2本。全RAWに航空機も写る |
-| B　2021GEMINI | `_C150295.ORF`〜`_C150330.ORF` | 35 | 目視注釈3本。明るい1本、淡い1本、短く淡い1本 |
-| C　2024GEMINI後半 | `_C140452.ORF`〜`_C140527.ORF` | 75 | 目視注釈1本。99.8 px、注釈軸の絶対差分コントラスト5 DN |
+| A　[2024GEMINI_AIRCRAFT](https://github.com/shin3tky/detect_meteors_assets/tree/4825b9256adc68452f9ce1efa47548742e921bff/rawfiles/2024GEMINI_AIRCRAFT) | `_C140335.ORF`〜`_C140346.ORF` | 11 | 所有者確認の2本。全RAWに航空機も写る |
+| B　[2021GEMINI](https://github.com/shin3tky/detect_meteors_assets/tree/4825b9256adc68452f9ce1efa47548742e921bff/rawfiles/2021GEMINI) | `_C150295.ORF`〜`_C150330.ORF` | 35 | 目視注釈3本。明るい1本、淡い1本、短く淡い1本 |
+| C　[2024GEMINI後半](https://github.com/shin3tky/detect_meteors_assets/tree/4825b9256adc68452f9ce1efa47548742e921bff/rawfiles/2024GEMINI) | `_C140452.ORF`〜`_C140527.ORF` | 75 | 目視注釈1本。99.8 px、注釈軸の絶対差分コントラスト5 DN |
 
-系列Aは本体リポジトリに同梱されており、系列B・Cには撮影時の RAW データが必要である。各系列の入力範囲、チェックサム、注釈ファイルは実験記録に示した。系列Cは、系列Aと同じ夜に同じ構図で撮影された後半の区間である。入力に重複はなく、系列A・Bで領域方式の設定を決めた後に評価した。光跡の中心線と許容幅は、各比較の検出出力を参照せず、目視で定めた。流星が写ったフレームの次に生じる消失像は、元の流星と同一事象として扱った。
+3系列の RAW データは `detect_meteors_assets` から Git LFS で取得できる。実験記録では系列Aを「同梱系列」と呼ぶ。各系列の入力範囲、チェックサム、注釈ファイルは実験記録に示した。系列Cは、系列Aと同じ夜に同じ構図で撮影された後半の区間である。入力に重複はなく、系列A・Bで領域方式の設定を決めた後に評価した。光跡の中心線と許容幅は、各比較の検出出力を参照せず、目視で定めた。流星が写ったフレームの次に生じる消失像は、元の流星と同一事象として扱った。
 
 全方式に同じ RAW ローダとフレームペアを使った。比較時は全画面を ROI とし、パイプラインフックとデバッグ画像の保存を無効にした。CLI で検出プラグインを切り替え、出力プラグイン `pair_report` に、全ペアの候補判定、線分または軸の支持区間、処理時間を記録した。別の試行では、判定を変えずに注記をフックから出力へ渡せること、2つのワーカプロセス（`spawn`）で逐次処理と同じ判定と検出軸が得られること、中断後に再開できることを確認した。[[プラグインアーキテクチャ|Technical Processing Overview Plugin System Architecture (日本語)]]。
 
@@ -532,12 +532,12 @@ def all_refits(current, previous):
 
 ### A.5 実RAWの小領域での実行例
 
-本体リポジトリのルートで、同梱の短い流星のペアから図1と同じ領域を取り出す。コードはこの領域だけを入力にして各方式を実行する。
+[本体リポジトリの隣に `detect_meteors_assets` をクローンして系列Aを取得する](https://github.com/shin3tky/detect_meteors/blob/4c61810064956e5d5de3d55a7862640b436cdc99/docs/INSTALL_ja.md#サンプル-raw-画像)。本体リポジトリのルートで、系列Aの短い流星のペアから図1と同じ領域を取り出す。コードはこの領域だけを入力にして各方式を実行する。
 
 ```python
 from meteor_core.image_io import load_and_bin_raw_fast
 
-raw_dir = "rawfiles/2024GEMINI_AIRCRAFT"
+raw_dir = "../detect_meteors_assets/rawfiles/2024GEMINI_AIRCRAFT"
 crop = np.s_[160:280, 1510:1610]
 previous = load_and_bin_raw_fast(f"{raw_dir}/_C140343.ORF")[crop]
 current = load_and_bin_raw_fast(f"{raw_dir}/_C140344.ORF")[crop]
@@ -554,7 +554,7 @@ print("Accepted refit spans", len(all_refits(current, previous)))
 
 ## 付録B　集計と図の再現
 
-実験手順は本体リポジトリの `feature/2_0_1` のコミット `817c831` にある `docs/detector_comparison_2.0.1_ja.md` を参照されたい。検出器、注釈、集計スクリプトは `experiments/region_comparison` にある。系列B・Cの再現には撮影時の RAW ファイルが必要である。ROI、フックの有無、ワーカ数、光跡の照合基準は実験記録に合わせる。
+実験手順は本体リポジトリの `feature/2_0_1` のコミット `817c831` にある `docs/detector_comparison_2.0.1_ja.md` を参照されたい。検出器、注釈、集計スクリプトは `experiments/region_comparison` にある。系列B・Cを再現するには、`detect_meteors_assets` から `2021GEMINI` と `2024GEMINI` を取得する。ROI、フックの有無、ワーカ数、光跡の照合基準は実験記録に合わせる。
 
 ```bash
 git show 817c831:docs/detector_comparison_2.0.1_ja.md
@@ -566,7 +566,7 @@ git show 817c831:docs/detector_comparison_2.0.1_ja.md
 wiki_dir=../detect_meteors.wiki
 PYTHONPATH="$PWD:$PWD/experiments/region_comparison" .venv/bin/python \
   "$wiki_dir/scripts/render_meteor_algorithm_figures.py" \
-  rawfiles/2024GEMINI_AIRCRAFT experiments/region_comparison/meteor_labels.json \
+  ../detect_meteors_assets/rawfiles/2024GEMINI_AIRCRAFT experiments/region_comparison/meteor_labels.json \
   "$run_root/figures" \
   "$run_root/hough/pairs.jsonl" "$run_root/region/pairs.jsonl" \
   "$run_root/lsd_dog/pairs.jsonl" "$run_root/lsd_tophat/pairs.jsonl" \

@@ -17,7 +17,7 @@
 | C　2024GEMINI後半 | 76 | 75 | 1 |
 | D　2024GEMINI全体 | 328 | 327 | 12 |
 
-撮影者は全露光を目視し、`_C140521.ORF` の淡い光跡を含め、流星が写ったファイルを確定した。各系列の先頭は背景に用いるため評価対象外とした。代表RAWのEXIFでは、BはISO 1600・8 mm・F1.8、2024年の系列はISO 3200・12 mm・F2.8で、いずれもOlympus E-M1 Mark II、露光6秒であった。Aの12枚はDの対応するRAWとバイト単位で一致し、CもDの一部である。集計値は系列ごとに示す。A・Bは設定選びにも使用した。Dにはそのときに使った露光が含まれ、検証範囲の拡張は同じ夜の中で行った。カメラや撮影夜を変えた独立なデータで、固定設定の外的妥当性を検証する課題は残る。[RAW一覧と目視ラベル](https://github.com/shin3tky/detect_meteors/tree/df74b75088651200145a35bdd64fbceef28a3722/rawfiles)。
+撮影者は全露光を目視し、`_C140521.ORF` の淡い光跡を含め、流星が写ったファイルを確定した。各系列の先頭は背景に用いるため評価対象外とした。代表RAWのEXIFでは、BはISO 1600・8 mm・F1.8、2024年の系列はISO 3200・12 mm・F2.8で、いずれもOlympus E-M1 Mark II、露光6秒であった。Aの12枚はDの対応するRAWとバイト単位で一致し、CもDの一部である。集計値は系列ごとに示す。A・Bは設定選びにも使用した。Dにはそのときに使った露光が含まれ、検証範囲の拡張は同じ夜の中で行った。カメラや撮影夜を変えた独立なデータで、固定設定の外的妥当性を検証する課題は残る。[RAW一覧と目視ラベル](https://github.com/shin3tky/detect_meteors_assets/tree/4825b9256adc68452f9ce1efa47548742e921bff/rawfiles)。
 
 候補に残した露光そのものに流星があれば真陽性（TP）、なければ偽陽性（FP）とした。直前の流星の消失像で候補になった場合も、現在の露光に流星がなければ偽陽性である。適合率は候補のうち真陽性だった割合、再現率は流星のある全露光のうち候補に残った割合とした。候補枚数を真陽性数で割り、流星のある露光を1枚回収するのに何枚を確認したかも示す。フレーム全体を対象とする候補判定では、光跡と関係のない線分によって正しい露光が候補になることがある。
 
@@ -196,6 +196,8 @@ q = \left(\sum_{x,y}\frac{S(x,y)^2}{\widehat{\sigma}(x,y)^2}\right)^{1/2}.
 ## 6. 結果の適用範囲と再現
 
 候補削減の効果は、露光単位の再現率と幾何学的な事象一致を併せて評価する。目視による全フレームのラベルで、今回の系列における候補の内訳を確定できた。疑似光跡の試験は本物の流星が少ないことを補うが、撮影条件の異なる別夜での再現性や一般的な検出下限は別途検証を要する。独立した撮影系列を追加する際は、設定を事前に固定し、目視確認の手順と判定保留の扱いを記録して、撮影夜を単位としてばらつきを評価できる形にする。
+
+再現コマンドを実行する前に、[3系列の RAW 画像をプロジェクトの `rawfiles/` に配置する](https://github.com/shin3tky/detect_meteors/blob/4c61810064956e5d5de3d55a7862640b436cdc99/docs/INSTALL_ja.md#サンプル-raw-画像)。
 
 [評価コード](https://github.com/shin3tky/detect_meteors/tree/df74b75088651200145a35bdd64fbceef28a3722/experiments/region_comparison) · [再現手順](https://github.com/shin3tky/detect_meteors/blob/df74b75088651200145a35bdd64fbceef28a3722/docs/v2_detection_evaluation_ja.md#再現手順) · [実測値とラベル](https://github.com/shin3tky/detect_meteors/blob/df74b75088651200145a35bdd64fbceef28a3722/experiments/region_comparison/results/v2_reviewed/measurements.json) · [埋め込み試行](https://github.com/shin3tky/detect_meteors/blob/df74b75088651200145a35bdd64fbceef28a3722/experiments/region_comparison/results/v2_reviewed/injections.json)
 
